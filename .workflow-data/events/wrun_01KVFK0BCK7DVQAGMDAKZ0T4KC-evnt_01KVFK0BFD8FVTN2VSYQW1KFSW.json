@@ -1,0 +1,15 @@
+{
+  "eventType": "step_completed",
+  "specVersion": 5,
+  "correlationId": "step_01KVFK0BCQNBGBFXFFW94T999R",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//dispatchTurnStep",
+    "result": {
+      "__type": "Uint8Array",
+      "data": "ZGV2bFt7InJ1bklkIjoxfSwid3J1bl8wMUtWRkswQkYyVFEwWjdTUzlUVlA5RUhBTiJd"
+    }
+  },
+  "runId": "wrun_01KVFK0BCK7DVQAGMDAKZ0T4KC",
+  "eventId": "evnt_01KVFK0BFD8FVTN2VSYQW1KFSW",
+  "createdAt": "2026-06-19T09:22:17.197Z"
+}

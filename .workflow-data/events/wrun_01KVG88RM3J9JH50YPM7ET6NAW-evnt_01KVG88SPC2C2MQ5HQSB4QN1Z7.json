@@ -1,0 +1,11 @@
+{
+  "eventType": "step_started",
+  "specVersion": 5,
+  "correlationId": "step_01KVG88RMB8HF2STNWRTQEY9VA",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//fireSessionCallbackStep"
+  },
+  "runId": "wrun_01KVG88RM3J9JH50YPM7ET6NAW",
+  "eventId": "evnt_01KVG88SPC2C2MQ5HQSB4QN1Z7",
+  "createdAt": "2026-06-19T15:33:53.996Z"
+}

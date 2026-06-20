@@ -1,0 +1,29 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.type",
+        "value": "session"
+      },
+      {
+        "key": "$eve.trigger",
+        "value": "http"
+      },
+      {
+        "key": "$eve.title",
+        "value": "What is the weather in Brighton?"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVFPK3Q2PP64DXM4QMNAPZXK",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVFPK3PT7TTQZRGT1B36QQE4",
+  "eventId": "evnt_01KVFPK3RVX7XST877NTRNQ63P",
+  "createdAt": "2026-06-19T10:24:57.627Z"
+}

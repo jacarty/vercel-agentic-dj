@@ -1,0 +1,15 @@
+{
+  "eventType": "step_created",
+  "specVersion": 5,
+  "correlationId": "step_01KVFK0BCQNBGBFXFFW94T999M",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//createSessionStep",
+    "input": {
+      "__type": "Uint8Array",
+      "data": "enN0ZCi1L/1gUgMlFABmKn4mEJHcMNRPMgFaAaZqz5VCeT3UtqlMFElQCrQgakbI9xQFAAAAzANvAHQAdAC+7YHe/kb/pJXYHdJiWdsnle7d8JRWvrqCDZ9hn9Ft8aAjndsC3rYFu3fCZ9iU2yZvZ2NQh0nlczblTwq3Rd42rBlt8IdcIb9SYlsSuyhcTZuIJNrG4ovL6rdB7q1XvnTNnFpwG/TWLSqvRsLKdAzRxE56HslBLEX3TCAJnCjKUThFE0bG5fjTyjGe7vQlf2bVZTo6nWmIcxEdlD/bgp3VsHbG6UgrDRfHf/aVQUrgcHxleOF4bX9wtm0oygbFxMm+bXpbPSvUjkwRME5oK4v02iZ5G6fE2Ca9fUoZMIxX0zZSFFvf50EEvbV6Tq4gBILethVnhoFo2gpM+pWFrAOPKR+1q+fWeHT1Dwd4riC2bcQTfCjpiZFqN5moAAdNGMlhpkhykjRV9ASiXmd62/oFxHIYX87FrrT6jB2LZ+2f0oHVnXfpOMViuIzb3KEgqYKbJRMJRuKkE1uxSA5PhIVCkGBAWbgQUJbKwGMpuFigh2JmVWNbZ/XbJhK9PXjvLKNrpqOzGFJr0xiHg8WYhFNWbBsUvd32fIaR9Z+9dgZ6y8+Rv69tk6Yt9l9t20jP79siUORFb73lS0tiGGNIqfRZvpwyAHo7ifSSQC81ICACIlBMmT29GXxTnKe7VouoA6A2Knnsp56dboPjZhi2AkJkE+A6KIuFPQlImlVE5gMHbtSETA4YTRbZ5ADQJmCoW3WnZ4cqdADM5RTTBcCoH4yS7KQB0wmaeqnUeVIJO9/auHkGBkRRNSOT294dwUIA0PjYnyRs9opsUhujk7k8GmELAwicHg=="
+    }
+  },
+  "runId": "wrun_01KVFK0BCK7DVQAGMDAKZ0T4KC",
+  "eventId": "evnt_01KVFK0BDEKBGFY9XPAPE6SVF9",
+  "createdAt": "2026-06-19T09:22:17.134Z"
+}

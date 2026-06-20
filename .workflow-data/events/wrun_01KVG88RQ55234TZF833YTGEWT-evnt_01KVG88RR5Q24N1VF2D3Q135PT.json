@@ -1,0 +1,29 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.type",
+        "value": "turn"
+      },
+      {
+        "key": "$eve.parent",
+        "value": "wrun_01KVG88RM3J9JH50YPM7ET6NAW"
+      },
+      {
+        "key": "$eve.root",
+        "value": "wrun_01KVG88RM3J9JH50YPM7ET6NAW"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVG88RQ9Q80C7WQQFMY3X13A",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVG88RQ55234TZF833YTGEWT",
+  "eventId": "evnt_01KVG88RR5Q24N1VF2D3Q135PT",
+  "createdAt": "2026-06-19T15:33:53.029Z"
+}

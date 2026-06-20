@@ -1,0 +1,29 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.type",
+        "value": "session"
+      },
+      {
+        "key": "$eve.trigger",
+        "value": "http"
+      },
+      {
+        "key": "$eve.title",
+        "value": "find firestarter"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVG5BXR4E3494VF58CDP3NRE",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVG5BXQVAV0RF4M2PRMCY24A",
+  "eventId": "evnt_01KVG5BXSBNB7E2PX07TZMB2AJ",
+  "createdAt": "2026-06-19T14:43:10.763Z"
+}

@@ -1,0 +1,12 @@
+{
+  "eventType": "hook_created",
+  "specVersion": 5,
+  "correlationId": "hook_01KVEK079D9WHM8YWYK6PNMFDC",
+  "eventData": {
+    "token": "eve:eve:c8094f31-7722-4ca4-b3c5-16b77548de5b",
+    "isWebhook": false
+  },
+  "runId": "wrun_01KVEK0794KRAPR9XXES5XRRWH",
+  "eventId": "evnt_01KVEK07BP68MACSV8B2KKF4QT",
+  "createdAt": "2026-06-19T00:02:58.550Z"
+}

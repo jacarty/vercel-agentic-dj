@@ -1,0 +1,20 @@
+{
+  "runId": "wrun_01KVFK1A6KHRWWRAS7EJNQS7A0",
+  "stepId": "step_01KVFK1A6MQA9ESQKXHX3V6EE2",
+  "stepName": "step//eve@0.11.6//createSessionStep",
+  "status": "completed",
+  "input": {
+    "__type": "Uint8Array",
+    "data": "enN0ZCi1L/1gUwMlFABmKn4mALHmATDMaGFpS/WkkYb2MPfH9Mlte+x3WT9W2en96st8l/7/DyFvAHQAdACXGcQ9/gx/WgOib8jZ0vqlVd7rl6/VduUUvPxl/VWZRQOPlTKTHrum73WFvywqmVUeU7eoD7TK74vKpxUygx47tFe93IedkW8t0ae0qgqZwyYiEqwzG3Ml9cxce3xtY9xet07IzD2+GtvMkZgbjwHRpBtFakmLEMq0qNs7klSaN4RcWFxUz/1KXavpfbySTy/bNh4f3/jjqYgNyqeu6TYdWt88HmvABfPcp15dsAo8Gm8bVjzX+oV4mHUolow6RdqXWfSY+mawHrsmWK3g84q1YjZ5HKm0YCZ5/LU6WFYzh3UkkWz/UoOIezyd0qbgw7nHPiO9pgeHMQCtT2mknRxUOqxT347hcOodVzq+KQxmHCENIThJUwRJDcpI3aCWSNokRd4mkmcgl3m+cWZ8Kx6zWV21Ft1W6q9+ZlPrT+UD7X3+yudSsMWVkdl9IidBoihDobhJpUUCEwyxUC4NCwcDlIvFISLCoQAhsjgEAgyCg1DQy2Iw88s+60CRxwZ//bpwu/HYZsM6O25pPMy2JKTSWsxc5DEzyF+TtP99rW/c4/6O/V4xiziMrX+KWUfy/ZcZ5KAXeXxdvpxyaquhxdZv+ZJKyT2uxFpN3As1ICACIlBMmT2+GXxTnKe7VouoA6I2KnksqJ6dboPjZhi2AkJlE+A6MIuFPQlMmlVE5gMHdtQETQ4oTRba5CDQJmCoW3WnZ4csdADM5RTTBdCoH4yS7qSB0wmaesnUeWIJO7/duHkGBkRRNSOT294dwUIA0PjYnyRs9opsUhujk7k8GmELAwicHg=="
+  },
+  "attempt": 1,
+  "startedAt": "2026-06-19T09:22:48.677Z",
+  "createdAt": "2026-06-19T09:22:48.674Z",
+  "updatedAt": "2026-06-19T09:22:48.688Z",
+  "specVersion": 5,
+  "output": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bFt7InN0YXRlIjoxfSx7ImNvbnRpbnVhdGlvblRva2VuIjoyLCJlbWlzc2lvblN0YXRlIjozLCJoYXNQcm94eUlucHV0UmVxdWVzdHMiOjQsInNlc3Npb25JZCI6NywidmVyc2lvbiI6OCwic25hcHNob3QiOjl9LCJldmU6ZXZlOmVmMTNmZTk1LWU2OWItNDRhMy1hOWYzLTkzNmI5YmMzY2EwZCIseyJzZXNzaW9uU3RhcnRlZCI6NCwic2VxdWVuY2UiOjUsInN0ZXBJbmRleCI6NSwidHVybklkIjo2fSxmYWxzZSwwLCIiLCJ3cnVuXzAxS1ZGSzFBNktIUldXUkFTN0VKTlFTN0EwIiwxLHsic2Vzc2lvbiI6MTAsInZlcnNpb24iOjh9LHsiYWdlbnQiOjExLCJjb250aW51YXRpb25Ub2tlbiI6MiwiaGlzdG9yeSI6MTMsInNlc3Npb25JZCI6N30seyJzeXN0ZW0iOjEyfSwiSW5zdHJ1Y3Rpb25zIChpbnN0cnVjdGlvbnMpXG5Zb3UgYXJlIGEgY29uY2lzZSB3ZWF0aGVyIGRlbW8gYXNzaXN0YW50LiBUZWxsIHVzZXJzIHRoYXQgdGhlIHdlYXRoZXIgZGF0YSBpcyBtb2NrZWQuIFVzZSB0b29scyB3aGVuIHRoZXkgYXJlIGF2YWlsYWJsZS5cblxuVG9vbCBleGVjdXRpb25cbkEgc2luZ2xlIHRvb2wgb3Igc3ViYWdlbnQgY2FsbCBydW5zIGFzIG9uZSBzZXJpYWwgYWN0aW9uLiBJZiB5b3UgY2FsbCBtdWx0aXBsZSBpbmRlcGVuZGVudCB0b29scyBvciBzdWJhZ2VudHMgaW4gb25lIHJlc3BvbnNlLCBldmUgdHJlYXRzIHRoYXQgYmF0Y2ggYXMgcGFyYWxsZWwgd29yay4gT25seSBiYXRjaCB3b3JrIHRoYXQgaXMgaW5kZXBlbmRlbnQgYW5kIGRvZXMgbm90IHJlbHkgb24gYW5vdGhlciBjYWxsIGluIHRoZSBzYW1lIHJlc3BvbnNlLiIsW11d"
+  },
+  "completedAt": "2026-06-19T09:22:48.688Z"
+}

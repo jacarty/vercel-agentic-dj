@@ -1,0 +1,20 @@
+{
+  "runId": "wrun_01KVEK0794KRAPR9XXES5XRRWH",
+  "stepId": "step_01KVEK079D9WHM8YWYK6PNMFDE",
+  "stepName": "step//eve@0.11.6//dispatchTurnStep",
+  "status": "completed",
+  "input": {
+    "__type": "Uint8Array",
+    "data": "enN0ZCi1L/1g3gbVIQAKQxAMKtCuaB1sobQlIiMxBfx4uIkamD+sO1hLk/9QNwCq/j9e50hffIUXXOHF4LkAtAC5ABJHDeLn9DM6LNadpcnE0ouEqbuN0BJh6vpdaMZSB2NazmcIHjw8QIBAHIAAYfLQoOEhwWMScSQ4IJHAcUzoKS3o4il/XR5Mf07t8M6zAkvNWBcIYsq/D9HxuUMcpo/B37GA4wsP7pPsuh5I2X/ywTfLnXQ5DlN2UdLFwNQiufIgO10Qps0XMaLje4aTFJsuiKnz+wcfZadtmrEkPBPrAlfCX/S6HIapy5VgOT3Cpsth6hZyNWMCVtgFE+YfxMFwUUFq/GPk07Y3LL3vKZkKu4Yr3GgoOKa9b7ZYBnKTXGnYxQIQEo23aKCxvNxGoXHJ7qDRdXGeBoxIcb2uy7ENJLuNCqZdwHBOnCWJ8WGaNtLkjM4u9gMxdQ4NMv6+f/0mD9Po50qenf2+I+Rh3yxN+d4Oz8MUcvdGbTFA15PS4ApL9jlBku+6Lg9pG3KWSsvyIXRi6brkig7o+JHFkwRUPyU5+mULiqNXDuA3eqAbzoOp48HUWarLsdjhVqxLRM7HYNcOEzNAzbOC45cTiKkuCaTrgZj6gwUjyga+ka7Hk7TCjoHbItQLT5YIuNNr/STEVJcDYur8k/Lk/1Ig7CQPSCRCYXAYSIMozGPbg3meSIRxoIrHxCFpjCusXGGm6xJ5mO6v2+dLxtLpP3qY8i/0OIWGZGZaiWEcy9jAbcnfr2nSm/fX+AS98Od0NZLlBwJxUCCHHwbycCaMs/xgGCaRCuapgEQkzQkSJEwsbUjr6sVe1VFZIEv1sZVzdMr1+rPAZqAaFzJaUJAhXLmT8lVR+6W84gqrxd5xcpbumid2/RTD6T2c0owWVeGgGqsUd1S+yntKBeE2RZmuZFTQop+rhqbo+H42xmAFY4xoiqZoMKQsfFuxNEcWlMMYX7E7UA3HFy1Kyp/6jV65gpAjVON735/7qiix89c6NrWK5aoZIzSFgBdAedN1eR5MJX63OPSI7y9aAX2ooZhDTiGDyIzIyEiaZgwggoXUmR0SICdFqUiiAIOCsit19gwHgYb26HsJk79ZI8KDWAVA4eTN1CWaz3nptu4hMSQaoTJmR0Og+WlYL72Q6RPdTEo1ZsowLyHpQfEuDMCELw/Z4a6NAVjbUOfdbo+1p7zTPZXp6iPEwBrBFhrOCSeA9G8Sj2Irskd1SKhFpUmUfIj+iMhev2Z/ABOhlCLav3RyowURYTBAOXeJN9Y/gjVul+Y0tkODjFjU9wewjVgE9+szVNWqizSZGOJLh0+BxspIKFjZ63QtiYNfKHXHXiNY60+ibqUKbuuyswl9cld0mbpkaHQY2+wUi3Mpj84XI0fWxze+EzUOvNP1c/zLDe8wyk/RUiKlDnajOPanBQE3jnh3LszipFShDUVXKsBT/g=="
+  },
+  "attempt": 1,
+  "startedAt": "2026-06-19T00:02:58.565Z",
+  "createdAt": "2026-06-19T00:02:58.559Z",
+  "updatedAt": "2026-06-19T00:02:58.580Z",
+  "specVersion": 5,
+  "output": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bFt7InJ1bklkIjoxfSwid3J1bl8wMUtWRUswN0NBUzhLOTFHS0RTMzNXOUNKMCJd"
+  },
+  "completedAt": "2026-06-19T00:02:58.580Z"
+}

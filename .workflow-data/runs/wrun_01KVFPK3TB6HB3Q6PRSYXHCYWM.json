@@ -1,0 +1,37 @@
+{
+  "runId": "wrun_01KVFPK3TB6HB3Q6PRSYXHCYWM",
+  "deploymentId": "dpl_local@bundled",
+  "workflowName": "workflow//eve//turnWorkflow",
+  "specVersion": 5,
+  "executionContext": {
+    "traceCarrier": {},
+    "workflowCoreVersion": "5.0.0-beta.19",
+    "features": {
+      "encryption": false
+    }
+  },
+  "input": {
+    "__type": "Uint8Array",
+    "data": "enN0ZCi1L/1gAAc1IgAKRCgMK+COiBtsUUNLUYxim9MYwy/cUW1IzseDO+IjGRGhG2NNi0uyS4QxxhhjbAK6ALgAtwDL4fqVJii7OIzTnViKIr6ivpLKHMapWHeeHI4E08kVGPkpu0Sc+lsZLRCnr6EF1Jzy70f4w3H6GPwtDTzOAOPCya7scZxynOzDOeGb51LKHlAzmG6rwzE9q3cQggcPHFoBR6IAQoUHEslDAtEWQCSQsMBxUHQ1L5RxNZ9d2jtXGHhqBrtEmtOW0CdXlDk4/YrqB4rflTU45ScnZZDTZgspaQmfIzXJSNnj1Bk+jHCy1EaawSw4EhKxwi8WGKbGX0pObXvDE/yuJlPh13CFG82Fx0TwmyuWiRxNrjT8pIEICY1H8kBj+bnRhcYne4RG2aURwJCT1/ssxOS3kgG1DThWzsMcj9OXEgJFbTQr6fxkNxCY8hc+bOg0p9JX62hbNfyWj8dV870foMdp5O6VIgZxnDa4wo/j62oyIG4kI0WknjL1imKa78ouDt88WWSkGhyn76GrqQyatpvDdFqeH6ESTAW0fKkCzgKr4Zos/fLFYukDDiX2QE4dyKnDVJmDscelsAukYfB7tOYKw+OfDsipMofm1CE8WDDkhPCVlDXAqcKP0QtTFklcCkYNJ6WsNafKnubU+asJnP8beRwNetpSKJFlWkMEYSKThZjH0xymRS1CmTSs4worV9gpu0Qep/v79nlSBnkymFL/0uOUfx/1C43JDLUTwzyesonbk79hE01v3mHjFGrh8ClrFvI0fijs4Lxl2oQhTKQ1iHkcyjIvEj1eaw/mPbZ5FixIMG1M6wvK3tVyWSLP9bKXs3zr9Tq0xHawGhZTXqzIMe5cavkuKfqd/OIKL8beknKe/popfg0XRwp+rKZKWhblYTV2LW65fJd3NVeMG61J5WvKFSsa+iLQEy3hVxFj8IpSSnqiJxocJxvhVizN0sXyKOUv9gir8dgiktP+vl/pl68YWbIa3/sO3XfJiZ/DqGW0dvHcVUkKPREAAljeEn6k7NIgpxO/WxyCnFqm/H+o0aRCTBlkRGREZGaSpAMQphBzZQcSoDZJyRRTAQYFZVdq7BsHEY1bdL0QFPC5V4SVTi2AETK/BMaaDEFJLDsEsITJ1Z6s67AUpKGI0ytMw+DWoBVMVJF9ZghFqeuMlGcwDC9XY9A/n3cd63/nlfLAup9QdAjth2kWF8rgLC4rE2c6YSCdAiUPYIxwODTblXZ9gZ2259vVSGiKaVZShRvHYAw4yxIrqo8JjjhZLQf7BMYGDOEK6IK9RLh/KWKraF10IvMZR3YUaGjYDQn9tZ4m0lIiKBzcKotL+1aNcoa65sSAPO9hLJZevjHDlLXUId4DIkFE8wvmEY2HxCdgUIih78ebdAU2WNs+v5W8Eemq7oHlVEQtkUt7wppAjojNkOF+WXOKEV1M5X+jFQuwIGJHnLf/3aCqKg=="
+  },
+  "createdAt": "2026-06-19T10:24:57.679Z",
+  "startedAt": "2026-06-19T10:24:57.679Z",
+  "status": "completed",
+  "output": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bC0x"
+  },
+  "completedAt": "2026-06-19T10:25:01.459Z",
+  "updatedAt": "2026-06-19T10:25:01.459Z",
+  "attributes": {
+    "$eve.type": "turn",
+    "$eve.parent": "wrun_01KVFPK3PT7TTQZRGT1B36QQE4",
+    "$eve.root": "wrun_01KVFPK3PT7TTQZRGT1B36QQE4",
+    "$eve.model": "anthropic/claude-haiku-4.5",
+    "$eve.input_tokens": "10329",
+    "$eve.output_tokens": "89",
+    "$eve.cache_read_tokens": "0",
+    "$eve.cache_write_tokens": "4794",
+    "$eve.tool_count": "12"
+  }
+}

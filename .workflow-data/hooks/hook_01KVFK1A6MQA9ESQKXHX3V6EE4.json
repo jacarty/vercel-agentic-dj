@@ -1,0 +1,12 @@
+{
+  "runId": "wrun_01KVFK1A6KHRWWRAS7EJNQS7A0",
+  "hookId": "hook_01KVFK1A6MQA9ESQKXHX3V6EE4",
+  "token": "eve:eve:ef13fe95-e69b-44a3-a9f3-936b9bc3ca0d",
+  "ownerId": "local-owner",
+  "projectId": "local-project",
+  "environment": "local",
+  "createdAt": "2026-06-19T09:22:48.706Z",
+  "specVersion": 5,
+  "isWebhook": false,
+  "isSystem": false
+}

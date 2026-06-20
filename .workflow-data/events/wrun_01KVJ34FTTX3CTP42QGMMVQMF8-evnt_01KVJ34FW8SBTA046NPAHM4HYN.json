@@ -1,0 +1,29 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.type",
+        "value": "session"
+      },
+      {
+        "key": "$eve.trigger",
+        "value": "http"
+      },
+      {
+        "key": "$eve.title",
+        "value": "create a happy hardcore classics mix"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVJ34FTYRHKZQZ2M8E3ZYYNY",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVJ34FTTX3CTP42QGMMVQMF8",
+  "eventId": "evnt_01KVJ34FW8SBTA046NPAHM4HYN",
+  "createdAt": "2026-06-20T08:42:38.856Z"
+}

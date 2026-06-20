@@ -1,0 +1,29 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.type",
+        "value": "session"
+      },
+      {
+        "key": "$eve.trigger",
+        "value": "http"
+      },
+      {
+        "key": "$eve.title",
+        "value": "lets create a 1998 hard house and trance classics mix"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVG9AFCT7Q7XRTY70YDQDN6X",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVG9AFCSRAHP8EN16EWAZ9BB",
+  "eventId": "evnt_01KVG9AFE401J975V4M2BF54H5",
+  "createdAt": "2026-06-19T15:52:17.604Z"
+}

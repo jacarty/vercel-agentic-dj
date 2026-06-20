@@ -1,0 +1,22 @@
+{
+  "eventType": "run_created",
+  "specVersion": 5,
+  "eventData": {
+    "deploymentId": "dpl_local@bundled",
+    "workflowName": "workflow//eve//turnWorkflow",
+    "input": {
+      "__type": "Uint8Array",
+      "data": "enN0ZCi1L/1gAAdVIgDKQygMK9CuiBtsYWlLlptpClZX2ZZJ2sW1f1I30gNt0ERo8d/qY3z3Ei8e4IsHcAm6ALYAuQAO2S91oe3iME63Ymp6+Mv6S2pzGIdi3blyOBFNJ1dg5KftInHqb2W0RJy+hhUR5JR//8EhjtPH4G9J4PEFGBdOdm2P45TjZB/OCd8819IGgZrRdFsdjul5vXMwQB4gNEhgAPLA4DBhggMCBRKDo+CABAWOY6KveaGNr/ntAr3zZcFTM9pFAjltCX1yRZvk9C+rGyx+1/Zwyk9W2iKnzRUSoiV8jlYlJ22PU2f4MMLJWjtpRqvgRETECr9V4y8pt7a94Qp+X5Op8Gu4wo3GwmMm+M0Uy0SeJlcafpLAg4TGJ1mgsfzcyULjkz1Co+0CMWDIyet99sHkt3KBtQw4Xs7THI/Tl9LBsnaal3R+sh8MU/7Chw0dyCn11zqgvRp+S8jjrvneDdHjNHL3UlOLOE4bXOHH8fU1GRB3knEiWk+b+jVRzXdtF+mbK4uM1sNx+hr6mtqiahtymlbL8x80oqmAlk9RwDlhDdlk6pcvGFPPAu2JnDqRU6epNkdjj0tplwiEwQ8CNV8Wj386IqfaJMipOzRYMOR84Etpe8BKK/wYvbBlgYhrwanhtLRBkFNtD+TU+a8JnP/r2AmaJpKJBEkYiCJZBtooYiYSiZmHhCmQQ2HHFVausNN2kTxO9/ftc6Ut8mQ0tf6pxyn/PuoWGpMZayuGeTxlE7cnf8Nmmt68w8YntMLh09ZIjsQhSRQIxHlEmEd6LAORbMS8CaIw0i6vFEUY3slhUWERFSpENG1U6wzKXtaSWSJP9rKZs3zs9Tq0xHbAGhVTXrDIMe5ci/kyavqdPOMKs8be0nKe/potfg0ZRwt+vKpLWhilgTWWMW7JfJn3NVmMO7HJ5WxKFikaOmNoiZbwr4kxmEUpIVqiJRocJxvhVizN1AXzKOUz9gis8bhiktX+vl/qmbMYGYI1vvcdui+TFT+HU8uJLeO57JIUWiIABMB80naBIqcVv1s8ipxapnyHVICAqMEkhRgzyIjIiMjMJEkHEKYQc2UHEoBGSckUUwEGBeWkUmPfBxGNX3TBEBT1uVOET1cXwAqZNgLTmhpBTS0BCICEH9XgWX1gqUlDBadXmYbBzaCVmKgi+8w6ilLJRVTBXGRQDP1b4+ifGe+KV+XlreS5da1QmohXH0YW95DhgLjQTDZ/Qpk6VUEe+RhBc2iLK7X6gmS03USqO5JP0ZpX1PXGG4wdZ19iE/GYIjjj9LQc0BMYGzCAKzAL9hJxf1FEQjFw0XNmKo7e0UHQsEUS+ms9JaSlRFA4uFWWk/atGqUNZc29AXpew5hCenhjjSnrqkO8B9SCiOcXzCMaD4lPWKDgTd/HMWkPbCa0XX5LdSPSVd0DyumIWiKX9oQ1gpyIjSHD/LLmFCJ6mAr+xihOYCdiMjvv/bsRUFU="
+    },
+    "executionContext": {
+      "traceCarrier": {},
+      "workflowCoreVersion": "5.0.0-beta.19",
+      "features": {
+        "encryption": false
+      }
+    }
+  },
+  "runId": "wrun_01KVFK1A8F7BDHT7G7DZ997RSB",
+  "eventId": "evnt_01KVFK1A8GM84GHBZ1J7V2KND0",
+  "createdAt": "2026-06-19T09:22:48.720Z"
+}

@@ -1,0 +1,11 @@
+{
+  "eventType": "step_started",
+  "specVersion": 5,
+  "correlationId": "step_01KVEK34Z2RH3Q8E0HQERCKNSX",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//createSessionStep"
+  },
+  "runId": "wrun_01KVEK34YTPVZDX9E6SRZE0B7A",
+  "eventId": "evnt_01KVEK34ZYY29EFVE0D1DK6Y77",
+  "createdAt": "2026-06-19T00:04:34.430Z"
+}

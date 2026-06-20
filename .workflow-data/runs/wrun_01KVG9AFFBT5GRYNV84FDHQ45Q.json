@@ -1,0 +1,37 @@
+{
+  "runId": "wrun_01KVG9AFFBT5GRYNV84FDHQ45Q",
+  "deploymentId": "dpl_local@bundled",
+  "workflowName": "workflow//eve//turnWorkflow",
+  "specVersion": 5,
+  "executionContext": {
+    "traceCarrier": {},
+    "workflowCoreVersion": "5.0.0-beta.19",
+    "features": {
+      "encryption": false
+    }
+  },
+  "input": {
+    "__type": "Uint8Array",
+    "data": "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"
+  },
+  "createdAt": "2026-06-19T15:52:17.644Z",
+  "startedAt": "2026-06-19T15:52:17.644Z",
+  "status": "completed",
+  "output": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bC0x"
+  },
+  "completedAt": "2026-06-19T15:53:01.237Z",
+  "updatedAt": "2026-06-19T15:53:01.237Z",
+  "attributes": {
+    "$eve.type": "turn",
+    "$eve.parent": "wrun_01KVG9AFCSRAHP8EN16EWAZ9BB",
+    "$eve.root": "wrun_01KVG9AFCSRAHP8EN16EWAZ9BB",
+    "$eve.model": "anthropic/claude-haiku-4.5",
+    "$eve.input_tokens": "77392",
+    "$eve.output_tokens": "3814",
+    "$eve.cache_read_tokens": "0",
+    "$eve.cache_write_tokens": "6247",
+    "$eve.tool_count": "14"
+  }
+}

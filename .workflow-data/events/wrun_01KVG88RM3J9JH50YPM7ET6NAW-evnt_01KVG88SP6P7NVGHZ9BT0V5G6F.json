@@ -1,0 +1,15 @@
+{
+  "eventType": "step_created",
+  "specVersion": 5,
+  "correlationId": "step_01KVG88RMB8HF2STNWRTQEY9VA",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//fireSessionCallbackStep",
+    "input": {
+      "__type": "Uint8Array",
+      "data": "enN0ZCi1L/1gDwNVEwDGaHglEHPzMAPNwt6E5gcfD20hGkRkRtWOHvui9ePXVhZdcHdVVdUEAWoAbQBrAO6xxypBfqkRFJVPK8Q9plV+P3WJsn8pgnOPp1PaFrgij31GSlUAvGJeGYnz+FLff3lBHn+HP60D0T/kbGn98noePzU9VXnZaq0zZlk4FSszm3Kl5Xk59vjaprilbp2Ql3t8M2wzpmJWHgMOrVfNYx2AoLQLK0HzeNtQo13rV6LxyjQuoKNWIu3La9IO1mPXhakZfFKxSryix5HKCy/o8df6ME0teezQUvV6rJQxKxNxHk8r4bcFLrArc7bzOCLQKu/167h8OWWlp4YBtn7Ll1RO3GPLUx0FXvlzj/s79rvEK5LBLJ7+Lbwyj3vsjrsaAJNNLTEW3dY2m1p/Khu0t/2V7V7w5crIq/nEowe2c28gBmFAIvZAEMIcBzasic6jfiK7SOjkmRtSu18td2p6m0vyKWVZ5bF55QBNIzIon3pGsxkWHP19TlLTNM/7Wy2tPZ4IaJBEFEAMDhRN5CBhkvAwPESRAUXBNReUshy8nLK/Mo9DEf46teG28shmwzozPnlEzJ4kpNJOvJzzmFfzVEXa/77WK1ohL44cBEqcg9q5YxGCmkkiCGHuYDg2gVE7BhR5XjkHNSAggsnI7L3JiXCHEjKFb05uMdmghbkS+QAhRBVa7KrPxreBZc0NrnBMSIEiu15K1ARAYRXSvfp04BomxDAAuHFGRkRRGz0UsTJfhHc4I4FF42Mk086IsBB3NF06CBcyoViqB6yHUPgRrAOvHRQNzuhghnmRs1sOskDfLHc/AA2i7AOsUAY="
+    }
+  },
+  "runId": "wrun_01KVG88RM3J9JH50YPM7ET6NAW",
+  "eventId": "evnt_01KVG88SP6P7NVGHZ9BT0V5G6F",
+  "createdAt": "2026-06-19T15:33:53.990Z"
+}

@@ -1,0 +1,22 @@
+{
+  "eventType": "run_created",
+  "specVersion": 5,
+  "eventData": {
+    "deploymentId": "dpl_local@bundled",
+    "workflowName": "workflow//eve//turnWorkflow",
+    "input": {
+      "__type": "Uint8Array",
+      "data": "enN0ZCi1L/1g/wZVIgA6REAMK/COxg0IYBQ3RTGKbU7jCT0xwQMKcKga2FoJ7y4HBvrffmwaqywDz8AzygO8ALgAuwDTLwfwO0VQVnGWpkvxJEH8rH5GZc7iWKw7U40jwVTy5EF2yioNTd1thJRIU9fvIoKa8u9DOMRp+hn8HQ04xvDgPsmu7HGaMpTsPxnhm+VWyiBPMzDd1qYtLec3B0iBBgEFBxAPBA0SDlCA0CBiQgQlQAAhgdNQ9JQYynjKZxXonecFlpqBVRqgph2fS54oezT9WfVDxe/KHE3ZRUpZ1LT5IkZ0fM+woqKk7Gnq/P7BJ9lqJc3AKjgSEnDCLo/ncXGBYvzj5NW2M0y97ymXCTuGJ9xgLLhFet9ssQtkSfKEYRcNQEBgXIoHGMrLlSwwLtkfMMoqkENGlLjeZxtIdhsVVLuA4XQe1jxNP0YHVbWSnNHZxXY4yPj7/vVzoKbTz22gnf2+I+RpU773Q/Q0hdy9k8QiTtMGT9gxdD0lBOBKEVLAyilTnxSUfFdWeXwzRYmwcjhN3UNPqSyitiGHKbUsH0IlmA7o+JPFkwVWvyV5+mWMxQH+JvZETZ2oqcNUWcPY4VawSgTKYAeBmucFxy+bqKmyB9TUHTxQMqJs4Dspczxqwm7RCleUCLjVk/rJShkENZ1+rrIHaur8U/Lk/0YgD9QgOUjDA+IFkjiSxXFFtDgcDdCyUdNI2OHGE1aecFNWaXia7q/bZ0pZ5MnAtPqfnqb8+6hbaEheqqWWxbGMDNyW/P0YSTrz/hin0At/ThkDcaKK5XVEHBLHEj2PXaKmiRZnI7c0EcchPSCQJUoBFSpIMG1Q6+vF3tVxUSDL9bGXc3TL9fqjwGawGhcyYizIEK7cavmuSfqV/OIJL8besXKW7pordv0Ww+o9nNSMlFXxsBq7Fndcvst7ygXhSksyfcm4oEU/Xw490fH9lDiDF4wxoid6osFQsvDthNI8YSyHMf5if7Aaji+kSC1/a3/d7/TLF4QcsRrf+/7cd0WKnT+po7R2sdw144SeEPACLJeUVaCoKcXvFI+iphQZP36o4aRCTBk0IjIiMluQpAMQphBzZQcSoDZJyRRTAQYFZVdq7BsHIY1rdCUQFPC5V4SNTgeAETK/BIZNjKDkLQsEjIR51M6sk64UekOxoVeYhqZbTlTl/QwXRWmk41BBxGWADc0LxlE9I94Vrf7lLeq57GpQ8ojbDWOIO9XwyS3cJuc/IUBOhZIHyEU4GxrTShu8wEbbs+1qJDjFNSupwY0TGAPjrKm+EWByg1pOagccDVgkFTL5FdLiLk/UrZJ1kVwmb/zdMbDQuBsSytd6zdGDIRE7nCWT93oXRo5DJXNegJx3MRZEL29MLmUJdZ63QByImH6BO6LHkPIECwqJ9Ol4Jg18DQa2g28lX0S6qnMgmDqnpUdnT1gDyBWxRTLcL2tOkaLjqPxvtGIBFkTsifP2vxtUVQU="
+    },
+    "executionContext": {
+      "traceCarrier": {},
+      "workflowCoreVersion": "5.0.0-beta.19",
+      "features": {
+        "encryption": false
+      }
+    }
+  },
+  "runId": "wrun_01KVEK3515Y9HFQQSB03ZRXSR9",
+  "eventId": "evnt_01KVEK3518B06NER99Q2D4JS8H",
+  "createdAt": "2026-06-19T00:04:34.472Z"
+}

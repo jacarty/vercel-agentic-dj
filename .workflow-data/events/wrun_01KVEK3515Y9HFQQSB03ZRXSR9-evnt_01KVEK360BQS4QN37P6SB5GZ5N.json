@@ -1,0 +1,15 @@
+{
+  "eventType": "step_completed",
+  "specVersion": 5,
+  "correlationId": "step_01KVEK35185G0T4TR60JSJBJ0V",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//turnStep",
+    "result": {
+      "__type": "Uint8Array",
+      "data": "enN0ZCi1L/1g+gXFHgB2frMlEHPczAyR5aJkk8SQeBErxP3nn9qGe8DFwAettL6XsERVVVWlM6IArgCvAAoYL7TM4LzWUd5Cj5Z1k7c/pwOGseRtVzSbDadviMtM0VtJI7oygaViSkqO3kIEKHpbO36UkWKMqwE6n+NHjwLQW+szpkBvG85r0pYJkXl8nxK/95XRr47wQG9lu7NVueltS+gZFelLb4jbdds+4bqMJHrbz//gM9Yqvf2Pfp8FsEGi5Ei7roOat3RSelDjuujtZ9hncx301mf8ijfEQl4aBpTKROpGoiCqga0xNRJJRWp4eh6qoX596e1LP+gtP0P+vtZNmRC32L+1LhNBdR0EVY6IbDC+mgY2nY5kp/0enYpW52t0asZaaoTrHAo0aXCzREBCSZopmnAzPc/UQDzB5hGAJNWEQmlmNYkmlo7LqT+tirFXp6/4ntHm0tDpS0ccDthU8b03uJFd0b44DWfBg4RTq2ngYJ5yxeFU2jXCWZepDHxMCjrXdQLcQBvyDFfDRtt6bo/WNVY+q8atKbdsUvhFQARodV1Gkt5e/RVTpUl6i6Hza7Qi6S0kvYXc47pK1nAZmv1HQ0fA+iPvrAP2U/4H6e26SvQoDpiPSRsqW+sm8XqeR3pfp+U4bwcoBM9BhcPD5KAyYVAh0QBBMUkJBxIJ0JPhGfVY1xl9l4kc4WtnHU0vDRvJ1ZSZB8NASMZi5ZFi657orfUZr6tAn1GR/nOlffFZrVsBSiRVKhgYUmbuMhPpLUiUG+IwLNxGLq4tTufms2Fk0/bTW+0JG3SuESOdoUUsdHo02VIyZaxVblb1TD03/daXbq6rT6w29dgq9MYaemwtsfgyu7KJaRoILcKttc9WuVXPaJOSq0ZltdHZ5IbH2gb8wmf8rOqPbnJOCL/wi0hLimXkC8bb8mhVzvmta0SLwLZU82o1Nn62vj1b37ImZUO0yDt/jbVymwFqqBEZUswQw4xUICIjBUlzIIKl1NkNEuC0aQuJVdCoUtr/DOIQqGNHgEI8eNCoR82iqzszYQRDzhVg+8m5mzqsAsjZhC+qO7t3pMv7x7rpY6Z2y8X7K3HSN2l4m5S4PimTvvcxOiMTKCGEkUHQk5HxYk/dmv4LXx1xuY2I+GkOBu5v2mr2ifqG96HFTMrIb7mJ3EA24BXmcZb6wSopKj4JiVZmZLPcAOeTD4UQxEEIf1X6CtBI7pfggwEnjWhfpqAR8UbQUC0WhtTiNg9DDQps0Pxk5O8FxhtD477JZapCJPAO3SWdHFaoQQWbenXyE3xM0sIxRi+eTeFK3jGm61AXFVrSv+e/qAE="
+    }
+  },
+  "runId": "wrun_01KVEK3515Y9HFQQSB03ZRXSR9",
+  "eventId": "evnt_01KVEK360BQS4QN37P6SB5GZ5N",
+  "createdAt": "2026-06-19T00:04:35.467Z"
+}

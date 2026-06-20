@@ -1,0 +1,11 @@
+{
+  "eventType": "hook_disposed",
+  "specVersion": 5,
+  "correlationId": "hook_01KVFK0BCQNBGBFXFFW94T999P",
+  "eventData": {
+    "token": "eve:eve:718ef644-426b-4b61-9768-e7dd0470c6a2"
+  },
+  "runId": "wrun_01KVFK0BCK7DVQAGMDAKZ0T4KC",
+  "eventId": "evnt_01KVFK0CWY3154AKK17T2ZJXRB",
+  "createdAt": "2026-06-19T09:22:18.654Z"
+}

@@ -1,0 +1,26 @@
+{
+  "runId": "wrun_01KVFK1A6KHRWWRAS7EJNQS7A0",
+  "status": "running",
+  "deploymentId": "dpl_local@bundled",
+  "workflowName": "workflow//eve//workflowEntry",
+  "specVersion": 5,
+  "executionContext": {
+    "traceCarrier": {},
+    "workflowCoreVersion": "5.0.0-beta.19",
+    "features": {
+      "encryption": false
+    }
+  },
+  "input": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bFtbMV0seyJpbnB1dCI6Miwic2VyaWFsaXplZENvbnRleHQiOjR9LHsibWVzc2FnZSI6MywiY29udGV4dCI6LTEsIm91dHB1dFNjaGVtYSI6LTF9LCJ3aGF0IGlzIHRoZSB3ZWF0aGVyIGluIGJyaWdodG9uPyIseyJldmUuYnVuZGxlIjo1LCJldmUuY2hhbm5lbCI6MTEsImV2ZS5jaGFubmVsSW5zdHJ1bWVudGF0aW9uIjoxNCwiZXZlLmNvbnRpbnVhdGlvblRva2VuIjoxNywiZXZlLm1vZGUiOjE4LCJldmUuYXV0aCI6MTksImV2ZS5pbml0aWF0b3JBdXRoIjoxOSwiZXZlLmNhcGFiaWxpdGllcyI6MjJ9LHsibm9kZUlkIjotMSwic291cmNlIjo2fSx7ImFwcFJvb3QiOjcsImtpbmQiOjgsIm1vZHVsZU1hcExvYWRlclBhdGgiOjksInNhbmRib3hBcHBSb290IjoxMH0sIi9Vc2Vycy9qY2FydHkvRG9jdW1lbnRzL1ZTQ29kZS92ZXJjZWwtYWdlbnRpYy1kai8uZXZlL2Rldi1ydW50aW1lL3NuYXBzaG90cy9tcWtxMGNhZS04NDZhZWFhNi1mM2NkLTRhOTctYTU2Mi04NTE3N2Y2NjA5MTYvc291cmNlIiwiZGlzayIsIi9Vc2Vycy9qY2FydHkvRG9jdW1lbnRzL1ZTQ29kZS92ZXJjZWwtYWdlbnRpYy1kai9ub2RlX21vZHVsZXMvZXZlL2Rpc3Qvc3JjL2ludGVybmFsL2F1dGhvcmVkLW1vZHVsZS1tYXAtbG9hZGVyLmpzIiwiL1VzZXJzL2pjYXJ0eS9Eb2N1bWVudHMvVlNDb2RlL3ZlcmNlbC1hZ2VudGljLWRqIix7ImtpbmQiOjEyLCJzdGF0ZSI6MTN9LCJodHRwIix7fSx7ImtpbmQiOjE1LCJtZXRhZGF0YSI6MTZ9LCJjaGFubmVsOmV2ZSIse30sImV2ZTpldmU6ZWYxM2ZlOTUtZTY5Yi00NGEzLWE5ZjMtOTM2YjliYzNjYTBkIiwiY29udmVyc2F0aW9uIix7ImF0dHJpYnV0ZXMiOjIwLCJhdXRoZW50aWNhdG9yIjoyMSwicHJpbmNpcGFsSWQiOjIxLCJwcmluY2lwYWxUeXBlIjoyMX0se30sImxvY2FsLWRldiIseyJyZXF1ZXN0SW5wdXQiOjIzfSx0cnVlXQ=="
+  },
+  "attributes": {
+    "$eve.type": "session",
+    "$eve.trigger": "http",
+    "$eve.title": "what is the weather in brighton?"
+  },
+  "startedAt": "2026-06-19T09:22:48.660Z",
+  "createdAt": "2026-06-19T09:22:48.660Z",
+  "updatedAt": "2026-06-19T09:22:48.684Z"
+}

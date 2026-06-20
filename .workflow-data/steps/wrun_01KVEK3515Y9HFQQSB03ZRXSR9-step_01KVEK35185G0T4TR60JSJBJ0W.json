@@ -1,0 +1,20 @@
+{
+  "runId": "wrun_01KVEK3515Y9HFQQSB03ZRXSR9",
+  "stepId": "step_01KVEK35185G0T4TR60JSJBJ0W",
+  "stepName": "step//eve@0.11.6//notifyDriverStep",
+  "status": "completed",
+  "input": {
+    "__type": "Uint8Array",
+    "data": "enN0ZCi1L/1gpQZVIQB6QxAMKgCNxg1MYhQ3RbCVTmstle3xrRZswGtoIMW85F8cBP7b/9hdSBSqqqqaELgAugC2AP0ep+n0cx2nKbtINc7Oft9xodlvpqZ8b4dG0xRy904SgzRl6HpGDI6wMuWOTtmEeZry7z90fO4LTd+Cv+MAxxUe3CfZlckoZYM/ZY+mP6ufUZnjgk2cfhTKGk2l1QumTFNazm8MDwFMgwMFD44GCAMCDiISQDSAngINEQUaJkJPWaFsAjV1G6FkK2VP02aKCNHxPcOKipJeMAjOAzaBG+FvemWN0tTlRrCcHqGkrGnqEuTqxQMYYReNK3M06hMYkpVqKUVxLOMCtyV/v0WSvry/xSMohT+nbHk00MTyNhYaUUOBHMcqEMNASrOQU5iFpiE5Hg8lSg7HQUGBWvzj5NW2L0y97ymVCLuFI8xYJjhFet8sYRXIkuTIwi4OeIhYXIoEFsnLlSYsLtkXLAwWMXK9ruxpNoFkt9FAtQcYThcpZU7TNE0/RgVVtUzTlCU5I7vYEKcplAvYVwCFtBGE6zR1Dg6nqfP7B1+01UoMMv6+fwEdpbWL5a4ZG7REgAdgubLJwtOU4neJQ5CnqUTG9zc9nqaOp2nDGMYOd4JNHnK+Bbt2qPif5knB8cv9h6epMuhpztPUFUgsokzgOylrHsUwzNPe47QsTXnKZ5OH0w7vPCmwjLBT4EoRThqVBAJu9aR+slLWcJpOP1cZ9DN68n9dcqSjpEwXHs4DkdwD4nhYeaImUhxPQEqjAXmUhRgm4oYbR1g5ws1pur9unyllkOaCafU/KZs8AhD04XSWCoSz2aSBmlZ48AFTBrW+XuxdHZcEslwfezlHt1yvPwlsBItBIWPFggzhyq2W75qk3+iX5S+O8GLsHStn2W+5a67Y9VsMq/dwUjNK1oTDYuxa3HH5Lu8pF4QrrWj6knFBCf18MbREx/dTYgteMEaIlmgJBsNo4duIpHmqWA5j/MW+YDEcU0iRWv7W/k6/fqdfc0HIEIvxve/PfVek2C3J0y9XLPYnBXSo0ZRCTgkQM0IjIjNJkg4gQqIQM7sBEkC1WeuQVbiopFSfPQNrKOIcpg6BgakPncfBukYtOhddaj6fRAypbgGElOy6YcraQLwlKKxSslnoOt0/+IUeUXqLHP58bSZ9v4YboHKMlLTWF2dGk2SaJnSHblDmCWW8Zk+n3u6LQNdEuEgkER3S4eYHaMWRRGyD9CEuTlj276FxNGDR6OxydQjreeQ5QQsNQF/NHFs5DYDOWKdcRkyJaK0q44Jo6OGc+sGPA2zE7qr5yA3g0JTfhaVwm0YzVaVa2i8zIW7viBtorCEJ9XVFfjU/0ACKQqAu+tpbMaKEUlm2zjR5CV58qnuiEqU9bAsKMRqO4p8IKcTkfV+66UUE/tAMrESik9QKMOB/"
+  },
+  "attempt": 1,
+  "startedAt": "2026-06-19T00:04:35.500Z",
+  "createdAt": "2026-06-19T00:04:35.494Z",
+  "updatedAt": "2026-06-19T00:04:35.511Z",
+  "specVersion": 5,
+  "output": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bC0x"
+  },
+  "completedAt": "2026-06-19T00:04:35.511Z"
+}

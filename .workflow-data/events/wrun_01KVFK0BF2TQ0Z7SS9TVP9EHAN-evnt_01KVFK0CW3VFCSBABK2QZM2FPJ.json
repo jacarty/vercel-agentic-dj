@@ -1,0 +1,11 @@
+{
+  "eventType": "step_started",
+  "specVersion": 5,
+  "correlationId": "step_01KVFK0BF4SAHFDK1N6X4N09TF",
+  "eventData": {
+    "stepName": "step//eve@0.11.6//notifyDriverStep"
+  },
+  "runId": "wrun_01KVFK0BF2TQ0Z7SS9TVP9EHAN",
+  "eventId": "evnt_01KVFK0CW3VFCSBABK2QZM2FPJ",
+  "createdAt": "2026-06-19T09:22:18.627Z"
+}

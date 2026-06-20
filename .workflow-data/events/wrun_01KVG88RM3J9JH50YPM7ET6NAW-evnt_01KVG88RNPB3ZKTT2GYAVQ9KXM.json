@@ -1,0 +1,29 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.type",
+        "value": "session"
+      },
+      {
+        "key": "$eve.trigger",
+        "value": "http"
+      },
+      {
+        "key": "$eve.title",
+        "value": "Build me a late-night trip-hop drive show"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVG88RMB8HF2STNWRTQEY9V5",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVG88RM3J9JH50YPM7ET6NAW",
+  "eventId": "evnt_01KVG88RNPB3ZKTT2GYAVQ9KXM",
+  "createdAt": "2026-06-19T15:33:52.950Z"
+}

@@ -1,0 +1,22 @@
+{
+  "eventType": "run_created",
+  "specVersion": 5,
+  "eventData": {
+    "deploymentId": "dpl_local@bundled",
+    "workflowName": "workflow//eve//turnWorkflow",
+    "input": {
+      "__type": "Uint8Array",
+      "data": "enN0ZCi1L/1gKghlJwAqTbwNK+CuuA1ooXxLm7Zrw2Pnc4lEXPyY9h6V/+ZCQNghX2ZmwP8TgHSaMMMMMy/UANYAzAATRkKKwWHrHmI1d0UTR8hZO3HPn9if/N7zVdTFV9mVcRq2PLXUJr6ivpK7nMbBYPeeHo7F2tmXB9vtyjSwdccSYiRsXXyWCGLbzz/hEYftZ/RHScC1hQf5zfZdj8O2IYX/TQcfezK1K/L2wlqO+2BNnNUzh+iBQABCIuKBiAxIPCocKhg8GMBwoCKB87iI1aywq6v5KwO9d0Wh515YmQaIbZTPZ192Qdh+RcUHqt93MbBtJ6ddEdvYFkkR5fuG1CTbroet9/sHH4UpbnthRXAsLOClXWupf+lh28/P+oTG7IbiqWlcT+mAHGd/fI423fH+HH6xFn9ul+MBOQ2SboA0xJGmdaWhiTwiUQNFKq1paBJ2IA9DI1l4MBxIYXL4S8kpju7o6X2sZnNp5+hLNxwTXNPex8bgBnabfXG0kwQmKhzeZAEH5ie3CQ6f7Q0cuzKQQ4akuMgPR8x2LBVQDNGwcp71eNi+lBIUxW1W0tvJyOAw5fP7F58DsZW+4gfEVXwfZeRh1XyPD9HDFnaMLLUlcdg2+tKuoYsVRQDkJuEFpNyu9epimhnIxw4q4UJqk9slxAmE3HS5+CaNT/vCkmK6KW82b6dTKqurtvQaW3IQJ3HSwFTeS2pCo1S3NJ6vkHuq67P0+pHfnztre15NytqTtZIQ4iTAA6DedmWgiO3U7xiPIraYKd+fFLF1IrbO2l2P1Q65sjISKKNdBIpdUXD98xGx3QWB2LoEJkPOCGdpF8ObLu2azTSFoYBMvRbfpHZBENtdD/QV5c1/hiCJq0Ct8kAgUcOPRmm6K1EjgTwgTRSJnoYKhFlfevvS7GHLz46/p12S50IRIlisbUzsb7b0MrJGqRjYU19G9ZbOHwbGBdqwTFlBYUPIkyl1Voq/9qV1tUdJeU93KOW72FQ7SL2H1VRJDCurx2pSKtcpG2LE5+oQJ1G+r1pnNEWABvTMUONkdqucnJQiKKAQVhVtiUIbFn+zaaf6SJ4GwgGBTllRne2glLoxjAAgVVAMrPSbFMWwvzclTiztUbosjSnak2zqLbXnSSHPvrRr5UEbDxINXGRdDf+9rvf3k7WnpHrGSVwYhpQufii9p8pXKOUHgKCo8ShTDKEZERERSZNixiCChRgzOxIgJ1XHFM1YUFBUUqmxbwcRHbNA9cRMfCaCESoMgZppQQ7rfBY2L+CVaGETNELZVFsFGEyACp6vw+eYakcyHof14/CCCuAmpD5GT7GjNkOYtB01KAs2yIVZeik2yIjlHNgmgXIlGSQU/GH7XBFadiuMLext2iTc6QhVTLIpbqHJRQbScOtlFL0zHOUpd3VWe3mT0EN2v0whivHvShAHscElqIBNfDwRdiqpQ75f+EjkT67Jk9onkkwb2k048pQaMTvk2RswGCDOvxgYLvLqP4Ext2Y5DcyFP3ExA0O9QUxQ4UncaoIfodJc1CUzIK46hAw0pkkSKmo96KlLGqY5Nus6duadfWobKkWx4P02YTAXnj41RIQtqINuBidjYHRviAU6jZ2PDCDFSP2evhILyki62tNjyGatpqOi5ye7Dq0JIIWmCQ92A+ITcSSj0vLykytCjXqo+6tQIAhiVe3cpHbDqKo="
+    },
+    "executionContext": {
+      "traceCarrier": {},
+      "workflowCoreVersion": "5.0.0-beta.19",
+      "features": {
+        "encryption": false
+      }
+    }
+  },
+  "runId": "wrun_01KVG5BXTSAKRA1YVT77A2VSRW",
+  "eventId": "evnt_01KVG5BXTWHMGD5S68NMP21YRB",
+  "createdAt": "2026-06-19T14:43:10.812Z"
+}

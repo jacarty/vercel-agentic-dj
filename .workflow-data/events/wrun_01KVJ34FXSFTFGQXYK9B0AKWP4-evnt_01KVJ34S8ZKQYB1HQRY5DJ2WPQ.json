@@ -1,0 +1,41 @@
+{
+  "eventType": "attr_set",
+  "specVersion": 5,
+  "eventData": {
+    "changes": [
+      {
+        "key": "$eve.model",
+        "value": "anthropic/claude-haiku-4.5"
+      },
+      {
+        "key": "$eve.input_tokens",
+        "value": "13385"
+      },
+      {
+        "key": "$eve.output_tokens",
+        "value": "707"
+      },
+      {
+        "key": "$eve.cache_read_tokens",
+        "value": "0"
+      },
+      {
+        "key": "$eve.cache_write_tokens",
+        "value": "6191"
+      },
+      {
+        "key": "$eve.tool_count",
+        "value": "14"
+      }
+    ],
+    "writer": {
+      "type": "step",
+      "stepId": "step_01KVJ34FXV80KEPKF86JXQ3D8P",
+      "attempt": 1
+    },
+    "allowReservedAttributes": true
+  },
+  "runId": "wrun_01KVJ34FXSFTFGQXYK9B0AKWP4",
+  "eventId": "evnt_01KVJ34S8ZKQYB1HQRY5DJ2WPQ",
+  "createdAt": "2026-06-20T08:42:48.479Z"
+}

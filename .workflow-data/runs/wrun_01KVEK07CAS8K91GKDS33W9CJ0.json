@@ -1,0 +1,31 @@
+{
+  "runId": "wrun_01KVEK07CAS8K91GKDS33W9CJ0",
+  "deploymentId": "dpl_local@bundled",
+  "workflowName": "workflow//eve//turnWorkflow",
+  "specVersion": 5,
+  "executionContext": {
+    "traceCarrier": {},
+    "workflowCoreVersion": "5.0.0-beta.19",
+    "features": {
+      "encryption": false
+    }
+  },
+  "input": {
+    "__type": "Uint8Array",
+    "data": "enN0ZCi1L/1g/wZNIgD6QzgMKuCuxg3MwIyUMW2l49NT2S9a3ZN/dzhY9IkecaHQ9r/x8ecAkmCGGWbYmLsAtwC8AL8cwO8UQVmlWZouxZMU8bP6GZU1S3Ox7kw9mgmmkicPslNWiTR1txFSGpq6fhjQ05R/P8IhTdPX4O9owPGFB/dJdmVO05ShZP/JCN8st1IGebrBdFsfbWk5vyWIAAEhIYpAIEFCBMKBA4QCKAJ5KEAAQUHzqOgpM5TxlM8qzztPCyx1g1UiT9OOzyVPlDE0/Vn1Q8XvyqKm7CKlDGrajBElOr5nWFFRUuY0dX7/4JNstZJuMArNxAScsAsMGBYoxj9OXm07w9T7nnKZsGN4wg6mgluk980Xu0CWJE8YdtFABATGpXiAobxcqQLjkv0Bo6zyOGhEiet11oFkt3FBtQwYzsZhD6fpxwhRVSvJGZ1d7MhBxt/3r1/zNJ1+7uPZ2e87Qpw25Xs/QE5TyN07SayhaergCTuGrqeEAFwpwgpYOWXqs4KS78oqDN9MUSKsoqape+gplUHU9tMwpZblR+gE0wEdf7p4ssDqtyRPv5yxeArvb2IO1LSBmjZMlT0YO1wLVml4NNhBnuZpwfHLB9RUGcPT1CEeKBpROvCdlEWPmrBbtMIVRQJu9aR+slL2PE2VOU9T55+SJ/9XErFrgCIIRMLQLJH0SBZoJWhxHAhkaR4LKPJokBpPWHnCTVkl4jTdX7fPlLIGZ4Np9T85TfnXUa/gkLxUSy2LYxkZuC35+zGSdOb9MV6hGP6cMqZh2Ymih+Rp2FkiqIkszTK0MEQgFotjEUEapCay/IseARQoTDB1UOvrxd7VcVEgy/Wxl3N0y/X6o8BusBwYMmYsyBCu3Gr5rkn6lfziCS/G3rFylu6aK3b9FsPqPZzUjJRl8bAcuxZ3XL7Le8oF4UpLMn3JuOBFP18OTdHx/ZRYgxeMUaIpmsLBULLw7YTSPGUshzH+Yn+wHI4xpEgtf2t/3e/0yxeELLEc3/v+3HdFip0/qaO0drHcNeOEphDwAiyXlFUeqCnF7xSHoKYUGQN/qOGkQkwZNCIyIjJbkKQDEKYQc2UHEqA2SckUUwEGBWVXauwbByGNa3QlEBTwuVeEjU4HgBEyvwSGTYyg5C0LBIyEedTOrJOuFHpDsaFXmIamW05U5f0MF0VppONQQcRlgA3NC8ZRPSPeFa3+5S3quexqUPKI2w1jiDvV8Mkt3CbnPyFAToWSB8hFOBsa00obvMBG27PtaiQ4xTUrqcGNExgDzlrE4utjgkNOVsvB7oCxAUOkAppfLy3u54nYKloXncv8xtEdBRYadkNCf62nOVowBLGDs2TxXt/CKHGoZM4LkPMuxoLo5Y3JpSyhzvMWiAMR0y9wR/QYUp5gQSGRPh3PpIGvwcB28K3ki0hXdQ4EU+e09OjsCWsAuSK2SIb7Zc0pUnQclf+NVizAgog9cd7+d4Oqqg=="
+  },
+  "createdAt": "2026-06-19T00:02:58.573Z",
+  "startedAt": "2026-06-19T00:02:58.573Z",
+  "status": "completed",
+  "output": {
+    "__type": "Uint8Array",
+    "data": "ZGV2bC0x"
+  },
+  "completedAt": "2026-06-19T00:02:58.766Z",
+  "updatedAt": "2026-06-19T00:02:58.766Z",
+  "attributes": {
+    "$eve.type": "turn",
+    "$eve.parent": "wrun_01KVEK0794KRAPR9XXES5XRRWH",
+    "$eve.root": "wrun_01KVEK0794KRAPR9XXES5XRRWH"
+  }
+}

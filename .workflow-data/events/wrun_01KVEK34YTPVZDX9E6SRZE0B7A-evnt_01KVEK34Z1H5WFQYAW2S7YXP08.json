@@ -1,0 +1,22 @@
+{
+  "eventType": "run_created",
+  "specVersion": 5,
+  "eventData": {
+    "deploymentId": "dpl_local@bundled",
+    "workflowName": "workflow//eve//workflowEntry",
+    "input": {
+      "__type": "Uint8Array",
+      "data": "ZGV2bFtbMV0seyJpbnB1dCI6Miwic2VyaWFsaXplZENvbnRleHQiOjR9LHsibWVzc2FnZSI6MywiY29udGV4dCI6LTEsIm91dHB1dFNjaGVtYSI6LTF9LCJXaGF0J3MgdGhlIHdlYXRoZXIgaW4gQnJpZ2h0b24/Iix7ImV2ZS5idW5kbGUiOjUsImV2ZS5jaGFubmVsIjoxMSwiZXZlLmNoYW5uZWxJbnN0cnVtZW50YXRpb24iOjE0LCJldmUuY29udGludWF0aW9uVG9rZW4iOjE3LCJldmUubW9kZSI6MTgsImV2ZS5hdXRoIjoxOSwiZXZlLmluaXRpYXRvckF1dGgiOjE5LCJldmUuY2FwYWJpbGl0aWVzIjoyMn0seyJub2RlSWQiOi0xLCJzb3VyY2UiOjZ9LHsiYXBwUm9vdCI6Nywia2luZCI6OCwibW9kdWxlTWFwTG9hZGVyUGF0aCI6OSwic2FuZGJveEFwcFJvb3QiOjEwfSwiL1VzZXJzL2pjYXJ0eS9Eb2N1bWVudHMvVlNDb2RlL3ZlcmNlbC1hZ2VudGljLWRqLy5ldmUvZGV2LXJ1bnRpbWUvc25hcHNob3RzL21xazYyNmNvLTc3NmM1MTgwLWQ0YTEtNDAwNC1hNjI0LTViNTg1YWVhZjQxNy9zb3VyY2UiLCJkaXNrIiwiL1VzZXJzL2pjYXJ0eS9Eb2N1bWVudHMvVlNDb2RlL3ZlcmNlbC1hZ2VudGljLWRqL25vZGVfbW9kdWxlcy9ldmUvZGlzdC9zcmMvaW50ZXJuYWwvYXV0aG9yZWQtbW9kdWxlLW1hcC1sb2FkZXIuanMiLCIvVXNlcnMvamNhcnR5L0RvY3VtZW50cy9WU0NvZGUvdmVyY2VsLWFnZW50aWMtZGoiLHsia2luZCI6MTIsInN0YXRlIjoxM30sImh0dHAiLHt9LHsia2luZCI6MTUsIm1ldGFkYXRhIjoxNn0sImNoYW5uZWw6ZXZlIix7fSwiZXZlOmV2ZTplMWViMDA0YS0zOTU1LTRmZWQtYjFiMy1lMzY5N2RjOTMyNzgiLCJjb252ZXJzYXRpb24iLHsiYXR0cmlidXRlcyI6MjAsImF1dGhlbnRpY2F0b3IiOjIxLCJwcmluY2lwYWxJZCI6MjEsInByaW5jaXBhbFR5cGUiOjIxfSx7fSwibG9jYWwtZGV2Iix7InJlcXVlc3RJbnB1dCI6MjN9LHRydWVd"
+    },
+    "executionContext": {
+      "traceCarrier": {},
+      "workflowCoreVersion": "5.0.0-beta.19",
+      "features": {
+        "encryption": false
+      }
+    }
+  },
+  "runId": "wrun_01KVEK34YTPVZDX9E6SRZE0B7A",
+  "eventId": "evnt_01KVEK34Z1H5WFQYAW2S7YXP08",
+  "createdAt": "2026-06-19T00:04:34.401Z"
+}

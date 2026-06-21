@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { login, logout, getAccessToken } from "@/lib/spotify-auth";
 import WebPlayer from "@/components/WebPlayer";
+import ShowBuilder from "@/components/ShowBuilder";
 
 type Profile = {
   display_name: string;
@@ -69,6 +70,10 @@ export default function Home() {
           Connect Spotify
         </button>
       )}
+
+      {/* Slice 3: build and render a show. Independent of Spotify login —
+          the agent does its own catalogue auth, and there's no playback yet. */}
+      <ShowBuilder />
     </main>
   );
 }

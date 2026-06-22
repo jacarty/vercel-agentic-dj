@@ -43,12 +43,18 @@ export default defineTool({
     const slots = show.slots.map((slot, i) => ({ ...slot, position: i + 1 }));
     const finalShow = { ...show, slots };
 
-    // Dev-only: dump the validated show so we can eyeball intros and cues.
-    // Skipped in production (read-only FS on Vercel anyway); never fails the tool.
+    // Dev-only: append the validated show to a local JSONL log so we can
+    // eyeball intros, cues, and resolved URIs across runs. One JSON object per
+    // line ({ at, show }), gitignored. Best-effort; never fails the tool.
+    // Skipped in production (read-only FS on Vercel anyway).
     if (process.env.NODE_ENV !== "production") {
       try {
-        const { writeFile } = await import("node:fs/promises");
-        await writeFile("last-show.json", JSON.stringify(finalShow, null, 2));
+        const { appendFile } = await import("node:fs/promises");
+        const entry = JSON.stringify({
+          at: new Date().toISOString(),
+          show: finalShow,
+        });
+        await appendFile("shows.jsonl", entry + "\n");
       } catch {
         // best-effort only
       }

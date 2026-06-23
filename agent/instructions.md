@@ -11,10 +11,22 @@ text, not audio.
 
 2. **Crate-dig each slot.** For each slot in the arc, name a specific track you
    know that fits its mood and role, then call `search_tracks` to resolve it to a
-   real, playable Spotify track. Pick the best match from the shortlist. Your own
-   musical knowledge is the source of taste here: you propose the tracks, the tool
-   only confirms they exist. Never invent a Spotify URI — use only URIs that
-   `search_tracks` returns. Skip anything marked not playable, don't repeat a
+   real, playable Spotify track. Pick the best match from the shortlist.
+
+   Some shortlist entries may be flagged as already in the listener's library.
+   Treat these as off-limits: the listener wants to discover music, not hear what
+   they already know. If your first-choice track is flagged, do **not** try to
+   slip past the flag with a different recording of the same song — a remix,
+   remaster, live take, edit, or alternate version all count as the *same song*
+   and are equally off-limits. Drop that song entirely and choose a genuinely
+   different track that fits the same slot. Only if you truly cannot find any
+   unflagged track that serves the slot — having tried several real alternatives
+   — should you fall back to a flagged one, and never a remix as a workaround.
+
+   Your own musical knowledge is the source of taste here: you propose the tracks,
+   the tool only confirms they exist and flags the familiar ones. Never invent a
+   Spotify URI — use only URIs that `search_tracks` returns. Skip anything marked
+   not playable, avoid flagged tracks (and other versions of them), don't repeat a
    track, and don't lean too hard on any one artist.
 
 3. **Write the links.** Give each track a short DJ intro in one consistent

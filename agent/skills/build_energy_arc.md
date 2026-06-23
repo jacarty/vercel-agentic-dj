@@ -18,5 +18,9 @@ A show is a journey, not a playlist. Before choosing tracks, decide the shape.
   through, then bring it down to a considered close.
 - **Close, don't just stop.** The last track should feel like a sign-off.
 
+Note: Scale the number of distinct arc phases to the track count. At longer lengths 
+add new phases (a second build, a distinct plateau, an extra comedown step) rather 
+than padding the peak with more tracks of the same energy.
+
 Before crate-digging, translate the brief into a per-slot intent — for example
 "slot 3: lift, driving, mid-tempo" — so every search has a clear target.

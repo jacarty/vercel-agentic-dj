@@ -1,7 +1,11 @@
 {
-  "name": "player",
-  "version": "0.1.0",
+  "name": "vercel-agentic-dj",
+  "version": "1.0.0",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,18 +13,22 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "ai": "7.0.0-beta.178",
+    "eve": "^0.11.6",
     "next": "16.2.9",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/spotify-web-playback-sdk": "^0.1.19",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
+    "microsandbox": "^0.5.7",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

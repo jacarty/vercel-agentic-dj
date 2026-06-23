@@ -2,30 +2,102 @@
 
 import { useState } from "react";
 import type { Show } from "@/lib/show";
+import { getAccessToken, login } from "@/lib/spotify-auth";
+import { fetchExclusions, LibraryScopeError } from "@/lib/spotify-library";
 
-export default function ShowBuilder() {
+type Props = {
+  onShow: (show: Show) => void;
+  // Whether a Spotify user is connected. The exclusion toggle needs the user's
+  // library, so it only appears when there's a token to read it with.
+  connected: boolean;
+};
+
+// Mirror of the route's wire protocol. Kept inline rather than shared, to keep
+// the player and the route loosely coupled (the route owns the contract).
+type WireLine =
+  | { type: "status"; phase: string }
+  | { type: "show"; show: Show }
+  | { type: "error"; message: string };
+
+const DEFAULT_COUNT = 9;
+const MIN_COUNT = 4;
+const MAX_COUNT = 15;
+
+export default function ShowBuilder({ onShow, connected }: Props) {
   const [brief, setBrief] = useState("");
-  const [show, setShow] = useState<Show | null>(null);
+  const [count, setCount] = useState(DEFAULT_COUNT);
+  const [excludeKnown, setExcludeKnown] = useState(false);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const [feed, setFeed] = useState<string[]>([]);
 
   async function generate() {
     if (brief.trim() === "" || status === "loading") return;
     setStatus("loading");
     setError(null);
-    setShow(null);
+    setNeedsReconnect(false);
+    setFeed([]);
+
+    // If excluding known music, fetch the listener's library up front and pass
+    // the URI set with the request. The route registers it against the agent's
+    // session so search_tracks can flag familiar tracks as the DJ crate-digs.
+    let exclusions: string[] = [];
+    if (connected && excludeKnown) {
+      try {
+        const token = await getAccessToken();
+        if (!token) throw new Error("Connect Spotify to use this option.");
+        setFeed(["Reading your library…"]);
+        exclusions = await fetchExclusions(token);
+      } catch (e) {
+        if (e instanceof LibraryScopeError) {
+          setError(e.message);
+          setNeedsReconnect(true);
+        } else {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+        setStatus("error");
+        return;
+      }
+    }
+
+    // The route forwards `brief` to the agent verbatim as the user message, and
+    // the agent's instructions already honour a track count the brief implies,
+    // so the count rides in as an appended directive — no new request field.
+    const briefWithCount = `${brief.trim()}\n\nProgramme exactly ${count} tracks.`;
+
     try {
       const res = await fetch("/api/show", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ brief: brief.trim() }),
+        body: JSON.stringify({ brief: briefWithCount, exclusions }),
       });
-      const data = (await res.json()) as { show?: Show; error?: string };
-      if (!res.ok || !data.show) {
+
+      // Pre-stream failures (bad brief, bad JSON) come back as a normal
+      // JSON error with a 4xx status, before any stream starts.
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error ?? `Request failed (${res.status}).`);
       }
-      setShow(data.show);
-      setStatus("idle");
+      if (!res.body) throw new Error("The server sent no response stream.");
+
+      // Read the NDJSON feed line by line as it arrives.
+      let gotShow = false;
+      for await (const line of readLines(res.body)) {
+        if (line.type === "status") {
+          setFeed((f) => [...f, line.phase]);
+        } else if (line.type === "show") {
+          gotShow = true;
+          onShow(line.show);
+          setStatus("idle");
+        } else if (line.type === "error") {
+          throw new Error(line.message);
+        }
+      }
+
+      if (!gotShow) {
+        throw new Error("The build ended before a show arrived.");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setStatus("error");
@@ -46,59 +118,109 @@ export default function ShowBuilder() {
           rows={3}
           className="resize-none rounded border border-neutral-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-neutral-500"
         />
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="count" className="text-sm font-medium">
+            Tracks
+          </label>
+          <input
+            id="count"
+            type="number"
+            min={MIN_COUNT}
+            max={MAX_COUNT}
+            value={count}
+            onChange={(e) =>
+              setCount(clamp(Number(e.target.value) || DEFAULT_COUNT))
+            }
+            className="w-16 rounded border border-neutral-300 bg-transparent px-2 py-1 text-sm outline-none focus:border-neutral-500"
+          />
+          <span className="text-xs text-neutral-500">
+            {MIN_COUNT}–{MAX_COUNT}
+          </span>
+        </div>
+
+        {connected && (
+          <label className="flex items-center gap-2 text-sm text-neutral-700">
+            <input
+              type="checkbox"
+              checked={excludeKnown}
+              onChange={(e) => setExcludeKnown(e.target.checked)}
+            />
+            Exclude music I already know (Liked Songs &amp; top tracks)
+          </label>
+        )}
+
         <button
-          onClick={generate}
+          onClick={needsReconnect ? () => login() : generate}
           disabled={status === "loading" || brief.trim() === ""}
           className="self-start rounded bg-green-600 px-5 py-2 font-medium text-white disabled:opacity-40"
         >
-          {status === "loading" ? "Building show…" : "Generate show"}
+          {status === "loading"
+            ? "Building show…"
+            : needsReconnect
+              ? "Reconnect Spotify"
+              : "Generate show"}
         </button>
       </div>
 
-      {status === "loading" && (
-        <p className="text-sm text-neutral-500">
-          The DJ is crate-digging — this can take up to a minute.
-        </p>
+      {feed.length > 0 && (
+        <ul className="flex flex-col gap-1.5 text-sm">
+          {feed.map((phase, i) => {
+            // The most recent line is "active" while we're still building —
+            // it pulses so the longest phase (crate-digging) never looks frozen.
+            const isActive = status === "loading" && i === feed.length - 1;
+            return (
+              <li key={i} className="flex items-center gap-2 text-neutral-600">
+                {isActive ? (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-600" />
+                ) : (
+                  <span className="text-green-600" aria-hidden>
+                    ✓
+                  </span>
+                )}
+                <span>{phase}</span>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
-
-      {show && <ShowView show={show} />}
     </section>
   );
 }
 
-function ShowView({ show }: { show: Show }) {
-  return (
-    <article className="flex flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold">{show.title}</h2>
-        <p className="text-sm text-neutral-600">{show.theme}</p>
-        <p className="text-xs italic text-neutral-500">{show.persona}</p>
-      </header>
+function clamp(n: number): number {
+  return Math.max(MIN_COUNT, Math.min(MAX_COUNT, Math.round(n)));
+}
 
-      <ol className="flex flex-col gap-3">
-        {show.slots.map((slot) => (
-          <li
-            key={slot.trackUri}
-            className="flex gap-3 rounded border border-neutral-200 p-3"
-          >
-            <span className="text-sm tabular-nums text-neutral-400">
-              {String(slot.position).padStart(2, "0")}
-            </span>
-            <div className="flex flex-col gap-1">
-              <p className="text-sm font-medium">
-                {slot.trackName}
-                <span className="font-normal text-neutral-500">
-                  {" "}
-                  — {slot.artist}
-                </span>
-              </p>
-              <p className="text-sm text-neutral-600">{slot.intro}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </article>
-  );
+// Read an NDJSON response body and yield one parsed wire line per complete
+// newline-terminated line. Same buffering idiom the route uses upstream:
+// decode, split on "\n", carry partial lines across chunk boundaries, flush
+// any unterminated tail at the end.
+async function* readLines(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<WireLine> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) !== -1) {
+        const raw = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (raw) yield JSON.parse(raw) as WireLine;
+      }
+    }
+    const tail = buffer.trim();
+    if (tail) yield JSON.parse(tail) as WireLine;
+  } finally {
+    reader.releaseLock();
+  }
 }

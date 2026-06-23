@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { login, logout, getAccessToken } from "@/lib/spotify-auth";
 import WebPlayer from "@/components/WebPlayer";
 import ShowBuilder from "@/components/ShowBuilder";
+import ShowView from "@/components/ShowView";
+import SavePlaylistButton from "@/components/SavePlaylistButton";
+import type { Show } from "@/lib/show";
 
 type Profile = {
   display_name: string;
@@ -14,6 +17,10 @@ type Profile = {
 export default function Home() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  // The show and the currently-playing track URI live here so both the player
+  // (which drives playback) and ShowView (which renders + highlights) see them.
+  const [show, setShow] = useState<Show | null>(null);
+  const [nowPlayingUri, setNowPlayingUri] = useState<string | null>(null);
 
   useEffect(() => {
     // Keep the whole flow on 127.0.0.1 so the PKCE verifier in localStorage
@@ -39,6 +46,14 @@ export default function Home() {
     })();
   }, []);
 
+  // Clear the highlight when a new show is generated so a previous show's
+  // active slot doesn't linger; the player's poll repopulates it from whatever
+  // is actually playing within a poll cycle.
+  function handleShow(next: Show) {
+    setShow(next);
+    setNowPlayingUri(null);
+  }
+
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
       <h1 className="text-2xl font-semibold">Agentic DJ</h1>
@@ -51,7 +66,7 @@ export default function Home() {
             Connected as <strong>{profile.display_name}</strong>
             {profile.product ? ` (${profile.product})` : ""}
           </p>
-          <WebPlayer />
+          <WebPlayer show={show} onNowPlaying={setNowPlayingUri} />
           <button
             onClick={() => {
               logout();
@@ -71,9 +86,23 @@ export default function Home() {
         </button>
       )}
 
-      {/* Slice 3: build and render a show. Independent of Spotify login —
-          the agent does its own catalogue auth, and there's no playback yet. */}
-      <ShowBuilder />
+      {/* Building a show is independent of login; playing it needs Premium, and
+          the exclusion toggle needs a connection to read the library. */}
+      <ShowBuilder onShow={handleShow} connected={!!profile} />
+
+      {show && (
+        <>
+          {/* Saving acts on the user's account, so it needs a connection. The
+              key resets the button to idle whenever a new show is generated. */}
+          {profile && (
+            <SavePlaylistButton
+              key={show.slots.map((s) => s.trackUri).join("|")}
+              show={show}
+            />
+          )}
+          <ShowView show={show} activeUri={nowPlayingUri} />
+        </>
+      )}
     </main>
   );
 }

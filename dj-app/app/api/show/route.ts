@@ -1,13 +1,18 @@
 import type { Show } from "@/lib/show";
-import { setExclusions, clearExclusions } from "@/lib/exclusion-store";
 
-// Runs server-side, so it reaches the agent on loopback with no CORS and
-// without exposing the agent URL to the browser. The agent's eve channel
-// accepts loopback callers under localDev() auth, so no credentials are
-// needed in development. Node runtime: we read the response body as a stream.
+// Runs server-side. eve is mounted in this same Next.js app via withEve, so the
+// agent is reachable on this deployment's own origin — no separate agent host,
+// no CORS, and no agent URL exposed to the browser. In development the call
+// lands on loopback, which eve's localDev() channel admits; in production it
+// must satisfy the eve channel's auth policy (see agent/channels). Node
+// runtime: we read the response body as a stream.
 export const runtime = "nodejs";
 
-const AGENT_URL = process.env.AGENT_URL ?? "http://127.0.0.1:2000";
+// Header carrying the listener's Spotify user token, set only when they opted
+// into excluding their Liked Songs. We forward it verbatim to eve's
+// create-session call, where the channel's auth walk lifts it into the
+// session's auth attributes for search_tracks to read. Never logged.
+const USER_TOKEN_HEADER = "x-spotify-user-token";
 
 // A show is several model steps plus a Spotify search per track, so give the
 // agent room. This budget covers the POST and the whole stream read.
@@ -25,9 +30,27 @@ type WireLine =
   | { type: "show"; show: Show }
   | { type: "error"; message: string };
 
+// Same-origin base for this deployment's mounted eve routes. An explicit
+// EVE_SELF_ORIGIN wins (useful for local production builds and non-Vercel
+// hosts); otherwise derive it from the forwarded host, falling back to the
+// request URL.
+function selfOrigin(req: Request): string {
+  const override = process.env.EVE_SELF_ORIGIN;
+  if (override) return override.replace(/\/$/, "");
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (host) {
+    const proto =
+      req.headers.get("x-forwarded-proto") ??
+      (host.startsWith("127.0.0.1") || host.startsWith("localhost")
+        ? "http"
+        : "https");
+    return `${proto}://${host}`;
+  }
+  return new URL(req.url).origin;
+}
+
 export async function POST(req: Request) {
   let brief: string;
-  let exclusions: string[] = [];
   try {
     const body = (await req.json()) as { brief?: unknown };
     if (typeof body.brief !== "string" || body.brief.trim() === "") {
@@ -37,14 +60,17 @@ export async function POST(req: Request) {
       );
     }
     brief = body.brief.trim();
-    exclusions = Array.isArray((body as { exclusions?: unknown }).exclusions)
-      ? ((body as { exclusions?: unknown }).exclusions as unknown[]).filter(
-          (u): u is string => typeof u === "string",
-        )
-      : [];
   } catch {
     return Response.json({ error: "Body must be JSON." }, { status: 400 });
   }
+
+  // Where this route reaches the mounted eve runtime — same origin as the
+  // incoming request, so it follows the deployment wherever it runs.
+  const agentBase = selfOrigin(req);
+
+  // The listener's Spotify user token, present only when "exclude my Liked
+  // Songs" is on. Forwarded to eve as-is; the agent checks membership on demand.
+  const userToken = req.headers.get(USER_TOKEN_HEADER);
 
   const encoder = new TextEncoder();
   const controller = new AbortController();
@@ -55,7 +81,7 @@ export async function POST(req: Request) {
       const emit = (line: WireLine) =>
         ctrl.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
       try {
-        await runBuild(brief, exclusions, controller.signal, emit);
+        await runBuild(brief, userToken, agentBase, controller.signal, emit);
       } catch (err) {
         const message = controller.signal.aborted
           ? "The build timed out before the show was ready."
@@ -85,14 +111,21 @@ export async function POST(req: Request) {
 
 async function runBuild(
   brief: string,
-  exclusions: string[],
+  userToken: string | null,
+  agentBase: string,
   signal: AbortSignal,
   emit: (line: WireLine) => void,
 ): Promise<void> {
-  // 1. Start a durable session with the brief as the user message.
-  const startRes = await fetch(`${AGENT_URL}/eve/v1/session`, {
+  // 1. Start a durable session with the brief as the user message. When the
+  //    listener opted in, the Spotify user token rides as a header; the eve
+  //    channel's auth walk lifts it into the session's auth attributes, where
+  //    search_tracks reads it to check Liked Songs membership on demand.
+  const startRes = await fetch(`${agentBase}/eve/v1/session`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(userToken ? { [USER_TOKEN_HEADER]: userToken } : {}),
+    },
     body: JSON.stringify({ message: brief }),
     signal,
   });
@@ -104,89 +137,79 @@ async function runBuild(
   const { sessionId } = (await startRes.json()) as { sessionId?: string };
   if (!sessionId) throw new Error("Agent did not return a sessionId.");
 
-  // Register the exclusion set against this session so the agent's
-  // search_tracks tool can flag familiar tracks via /api/exclusions. The
-  // tool keys its lookup off ctx.session.id, which is this same id. Cleared in
-  // the finally below regardless of how the build ends.
-  if (exclusions.length) setExclusions(sessionId, exclusions);
-
-  try {
-    // 2. Attach to that session's NDJSON event stream.
-    const streamRes = await fetch(
-      `${AGENT_URL}/eve/v1/session/${sessionId}/stream`,
-      { headers: { accept: "application/x-ndjson" }, signal },
+  // 2. Attach to that session's NDJSON event stream.
+  const streamRes = await fetch(
+    `${agentBase}/eve/v1/session/${sessionId}/stream`,
+    { headers: { accept: "application/x-ndjson" }, signal },
+  );
+  if (!streamRes.ok || !streamRes.body) {
+    throw new Error(
+      `Agent stream failed: ${streamRes.status} ${await streamRes.text()}`,
     );
-    if (!streamRes.ok || !streamRes.body) {
+  }
+
+  // 3. Walk the stream. Translate each event into a generic build phase for the
+  //    feed, dedupe consecutive identical phases (so N track searches collapse
+  //    into one "Crate-digging…" line), and finish on a *completed*
+  //    finalize_show result.
+  //
+  //    A failed finalize_show attempt does NOT end the walk: eve hands the tool
+  //    error back to the model, which can re-pick and call finalize_show again.
+  //    We remember the last failure reason and only report it if the turn
+  //    actually ends without a successful finalisation.
+  let lastPhase: string | null = null;
+  let lastFinalizeError: string | null = null;
+
+  for await (const event of readNdjson(streamRes.body)) {
+    const show = showFromEvent(event);
+    if (show) {
+      emit({ type: "show", show });
+      return;
+    }
+
+    if (isFailedFinalize(event)) {
+      lastFinalizeError = errorText(event) ?? lastFinalizeError;
+    }
+
+    const phase = phaseFromEvent(event);
+    if (phase && phase !== lastPhase) {
+      emit({ type: "status", phase });
+      lastPhase = phase;
+    }
+
+    // A hard failure ends the run — surface the agent's own error text.
+    if (
+      event.type === "turn.failed" ||
+      event.type === "session.failed" ||
+      event.type === "step.failed"
+    ) {
+      const detail = errorText(event) ?? lastFinalizeError;
       throw new Error(
-        `Agent stream failed: ${streamRes.status} ${await streamRes.text()}`,
+        detail
+          ? `The DJ hit a problem: ${detail}`
+          : "The DJ hit a problem and the run ended.",
       );
     }
-
-    // 3. Walk the stream. Translate each event into a generic build phase for the
-    //    feed, dedupe consecutive identical phases (so N track searches collapse
-    //    into one "Crate-digging…" line), and finish on a *completed*
-    //    finalize_show result.
-    //
-    //    A failed finalize_show attempt does NOT end the walk: eve hands the tool
-    //    error back to the model, which can re-pick and call finalize_show again.
-    //    We remember the last failure reason and only report it if the turn
-    //    actually ends without a successful finalisation.
-    let lastPhase: string | null = null;
-    let lastFinalizeError: string | null = null;
-
-    for await (const event of readNdjson(streamRes.body)) {
-      const show = showFromEvent(event);
-      if (show) {
-        emit({ type: "show", show });
-        return;
-      }
-
-      if (isFailedFinalize(event)) {
-        lastFinalizeError = errorText(event) ?? lastFinalizeError;
-      }
-
-      const phase = phaseFromEvent(event);
-      if (phase && phase !== lastPhase) {
-        emit({ type: "status", phase });
-        lastPhase = phase;
-      }
-
-      // A hard failure ends the run — surface the agent's own error text.
-      if (
-        event.type === "turn.failed" ||
-        event.type === "session.failed" ||
-        event.type === "step.failed"
-      ) {
-        const detail = errorText(event) ?? lastFinalizeError;
-        throw new Error(
-          detail
-            ? `The DJ hit a problem: ${detail}`
-            : "The DJ hit a problem and the run ended.",
-        );
-      }
-      // The turn ended cleanly but no show was emitted — if a finalize_show
-      // attempt failed along the way, that's almost always why.
-      if (
-        event.type === "turn.completed" ||
-        event.type === "session.waiting" ||
-        event.type === "session.completed"
-      ) {
-        throw new Error(
-          lastFinalizeError
-            ? `The DJ couldn't finalise the show: ${lastFinalizeError}`
-            : "The agent finished the turn without finalising a show.",
-        );
-      }
+    // The turn ended cleanly but no show was emitted — if a finalize_show
+    // attempt failed along the way, that's almost always why.
+    if (
+      event.type === "turn.completed" ||
+      event.type === "session.waiting" ||
+      event.type === "session.completed"
+    ) {
+      throw new Error(
+        lastFinalizeError
+          ? `The DJ couldn't finalise the show: ${lastFinalizeError}`
+          : "The agent finished the turn without finalising a show.",
+      );
     }
-
-    throw new Error(
-      lastFinalizeError
-        ? `The stream ended before the show was ready: ${lastFinalizeError}`
-        : "The stream ended before the show was ready.",
-    );
-  } finally {
-    clearExclusions(sessionId);
   }
+
+  throw new Error(
+    lastFinalizeError
+      ? `The stream ended before the show was ready: ${lastFinalizeError}`
+      : "The stream ended before the show was ready.",
+  );
 }
 
 // Map an eve event to a generic, never-wrong build phase, or null to ignore it.
@@ -322,8 +345,9 @@ async function* readNdjson(
 }
 
 // Just the slice of eve's event shape this route reads. The full discriminated
-// union lives in eve/client (HandleMessageStreamEvent); we deliberately don't
-// import it, to keep eve out of the player's dependency tree.
+// union lives in eve/client (HandleMessageStreamEvent); we deliberately keep a
+// minimal local slice rather than importing it, so this wire-translation stays
+// decoupled from eve's internal event types.
 type EveEvent = {
   type: string;
   data?: {

@@ -3,12 +3,11 @@
 import { useState } from "react";
 import type { Show } from "@/lib/show";
 import { getAccessToken, login } from "@/lib/spotify-auth";
-import { fetchExclusions, LibraryScopeError } from "@/lib/spotify-library";
 
 type Props = {
   onShow: (show: Show) => void;
   // Whether a Spotify user is connected. The exclusion toggle needs the user's
-  // library, so it only appears when there's a token to read it with.
+  // token, so it only appears when there's one to send.
   connected: boolean;
 };
 
@@ -39,23 +38,30 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     setNeedsReconnect(false);
     setFeed([]);
 
-    // If excluding known music, fetch the listener's library up front and pass
-    // the URI set with the request. The route registers it against the agent's
-    // session so search_tracks can flag familiar tracks as the DJ crate-digs.
-    let exclusions: string[] = [];
+    // If excluding known music, grab the listener's token to forward with the
+    // request — we no longer fetch their library here. The agent checks Liked
+    // Songs membership on demand via the token, so this scales to any library
+    // size. We still do a one-item probe so a token minted before the
+    // user-library-read scope was added surfaces as a reconnect prompt rather
+    // than silently failing open inside the agent.
+    let userToken: string | null = null;
     if (connected && excludeKnown) {
       try {
         const token = await getAccessToken();
         if (!token) throw new Error("Connect Spotify to use this option.");
-        setFeed(["Reading your library…"]);
-        exclusions = await fetchExclusions(token);
-      } catch (e) {
-        if (e instanceof LibraryScopeError) {
-          setError(e.message);
+        const probe = await fetch(
+          "https://api.spotify.com/v1/me/tracks?limit=1",
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+        if (probe.status === 403) {
+          setError("Reconnect Spotify to grant library access for this option.");
           setNeedsReconnect(true);
-        } else {
-          setError(e instanceof Error ? e.message : String(e));
+          setStatus("error");
+          return;
         }
+        userToken = token;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
         setStatus("error");
         return;
       }
@@ -69,8 +75,13 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     try {
       const res = await fetch("/api/show", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ brief: briefWithCount, exclusions }),
+        headers: {
+          "content-type": "application/json",
+          // Present only when the listener opted in; the route lifts it into the
+          // agent session's auth attributes for the on-demand exclusion check.
+          ...(userToken ? { "x-spotify-user-token": userToken } : {}),
+        },
+        body: JSON.stringify({ brief: briefWithCount }),
       });
 
       // Pre-stream failures (bad brief, bad JSON) come back as a normal
@@ -146,7 +157,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
               checked={excludeKnown}
               onChange={(e) => setExcludeKnown(e.target.checked)}
             />
-            Exclude music I already know (Liked Songs &amp; top tracks)
+            Exclude my Liked Songs
           </label>
         )}
 

@@ -1,5 +1,0 @@
-{
-  "dependencies": {
-    "@vercel/oidc": "^3.7.1"
-  }
-}

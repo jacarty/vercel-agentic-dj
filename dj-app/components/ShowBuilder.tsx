@@ -6,8 +6,9 @@ import { getAccessToken, login } from "@/lib/spotify-auth";
 
 type Props = {
   onShow: (show: Show) => void;
-  // Whether a Spotify user is connected. The exclusion toggle needs the user's
-  // token, so it only appears when there's one to send.
+  // Whether a Spotify user is connected. A valid token is required to build at
+  // all (the route gates on it) and to use the exclusion toggle, so the toggle
+  // only appears when there's a token to send.
   connected: boolean;
 };
 
@@ -38,20 +39,32 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     setNeedsReconnect(false);
     setFeed([]);
 
-    // If excluding known music, grab the listener's token to forward with the
-    // request — we no longer fetch their library here. The agent checks Liked
-    // Songs membership on demand via the token, so this scales to any library
-    // size. We still do a one-item probe so a token minted before the
-    // user-library-read scope was added surfaces as a reconnect prompt rather
-    // than silently failing open inside the agent.
+    // A valid Spotify token is required on every build — the route gates on it
+    // (only allowlisted users hold one). Grab it up front; if we can't, prompt
+    // the listener to connect rather than letting the route 401.
     let userToken: string | null = null;
-    if (connected && excludeKnown) {
+    try {
+      userToken = connected ? await getAccessToken() : null;
+    } catch {
+      userToken = null;
+    }
+    if (!userToken) {
+      setError("Connect Spotify to build a show.");
+      setNeedsReconnect(true);
+      setStatus("error");
+      return;
+    }
+
+    // When excluding known music, probe the library scope so a token minted
+    // before user-library-read was added surfaces as a reconnect prompt rather
+    // than silently failing open inside the agent. We no longer fetch the
+    // library here — the agent checks membership on demand via the token, so
+    // this scales to any library size.
+    if (excludeKnown) {
       try {
-        const token = await getAccessToken();
-        if (!token) throw new Error("Connect Spotify to use this option.");
         const probe = await fetch(
           "https://api.spotify.com/v1/me/tracks?limit=1",
-          { headers: { authorization: `Bearer ${token}` } },
+          { headers: { authorization: `Bearer ${userToken}` } },
         );
         if (probe.status === 403) {
           setError("Reconnect Spotify to grant library access for this option.");
@@ -59,11 +72,9 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           setStatus("error");
           return;
         }
-        userToken = token;
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-        setStatus("error");
-        return;
+      } catch {
+        // Network hiccup on the probe — fall through; the agent's check is
+        // fail-open, so at worst nothing is excluded this run.
       }
     }
 
@@ -77,17 +88,19 @@ export default function ShowBuilder({ onShow, connected }: Props) {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          // Present only when the listener opted in; the route lifts it into the
-          // agent session's auth attributes for the on-demand exclusion check.
-          ...(userToken ? { "x-spotify-user-token": userToken } : {}),
+          // Sent on every build: the route gates on it, and forwards it to the
+          // agent for the on-demand exclusion check only when excludeKnown.
+          "x-spotify-user-token": userToken,
         },
-        body: JSON.stringify({ brief: briefWithCount }),
+        body: JSON.stringify({ brief: briefWithCount, excludeKnown }),
       });
 
-      // Pre-stream failures (bad brief, bad JSON) come back as a normal
-      // JSON error with a 4xx status, before any stream starts.
+      // Pre-stream failures (bad brief, failed gate) come back as a normal JSON
+      // error with a 4xx status, before any stream starts. A 401 means the
+      // token was rejected — offer a reconnect.
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 401) setNeedsReconnect(true);
         throw new Error(data.error ?? `Request failed (${res.status}).`);
       }
       if (!res.body) throw new Error("The server sent no response stream.");
@@ -157,7 +170,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
               checked={excludeKnown}
               onChange={(e) => setExcludeKnown(e.target.checked)}
             />
-            Exclude my Liked Songs
+            Exclude my Liked Songs &amp; top tracks
           </label>
         )}
 
@@ -169,7 +182,9 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           {status === "loading"
             ? "Building show…"
             : needsReconnect
-              ? "Reconnect Spotify"
+              ? connected
+                ? "Reconnect Spotify"
+                : "Connect Spotify"
               : "Generate show"}
         </button>
       </div>

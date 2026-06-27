@@ -6,7 +6,6 @@ const AUTH_URL = "https://accounts.spotify.com/authorize";
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
 
 const CLIENT_ID = process.env.NEXT_PUBLIC_SPOTIFY_CLIENT_ID!;
-const REDIRECT_URI = "http://127.0.0.1:3000/callback";
 
 // Scopes for the Web Playback SDK and playback control, playlist-modify-private
 // for saving a show as a playlist (slice D), and user-library-read +
@@ -33,6 +32,16 @@ export type StoredToken = {
   refreshToken: string;
   expiresAt: number; // epoch ms
 };
+
+// Derive the redirect URI from the current origin, so it's correct on
+// 127.0.0.1 in dev and on the Vercel domain in prod with nothing to configure.
+// Spotify requires an EXACT match, so every origin the app runs on must be
+// registered in the dashboard: http://127.0.0.1:3000/callback and
+// https://<your-domain>/callback. Browser-only — callers run in the browser,
+// where window.location is always defined.
+function redirectUri(): string {
+  return `${window.location.origin}/callback`;
+}
 
 // --- PKCE primitives ---
 
@@ -65,7 +74,7 @@ export async function login(): Promise<void> {
   const params = new URLSearchParams({
     response_type: "code",
     client_id: CLIENT_ID,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUri(),
     scope: SCOPES,
     code_challenge_method: "S256",
     code_challenge: challenge,
@@ -84,7 +93,7 @@ export async function handleCallback(code: string): Promise<void> {
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code,
-      redirect_uri: REDIRECT_URI,
+      redirect_uri: redirectUri(),
       client_id: CLIENT_ID,
       code_verifier: verifier,
     }),

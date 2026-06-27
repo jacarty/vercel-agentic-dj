@@ -1,18 +1,23 @@
 import type { Show } from "@/lib/show";
+import { getVercelOidcToken } from "@vercel/oidc";
 
 // Runs server-side. eve is mounted in this same Next.js app via withEve, so the
 // agent is reachable on this deployment's own origin — no separate agent host,
 // no CORS, and no agent URL exposed to the browser. In development the call
-// lands on loopback, which eve's localDev() channel admits; in production it
-// must satisfy the eve channel's auth policy (see agent/channels). Node
-// runtime: we read the response body as a stream.
+// lands on loopback, which eve's localDev() channel admits; in production this
+// route authenticates the hop with its own Vercel OIDC token (see runBuild and
+// agent/channels). Node runtime: we read the response body as a stream.
 export const runtime = "nodejs";
 
-// Header carrying the listener's Spotify user token, set only when they opted
-// into excluding their Liked Songs. We forward it verbatim to eve's
-// create-session call, where the channel's auth walk lifts it into the
-// session's auth attributes for search_tracks to read. Never logged.
+// Header carrying the listener's Spotify user token. It's required on every
+// build — the gate verifies it against Spotify's /me, and only the five
+// allowlisted users can hold a valid one — and, when the listener opted into
+// excluding their Liked Songs & top tracks, it's also forwarded to eve's
+// create-session call, where the channel's auth walk lifts it into the session
+// auth for search_tracks to read. Never logged.
 const USER_TOKEN_HEADER = "x-spotify-user-token";
+
+const SPOTIFY_ME_URL = "https://api.spotify.com/v1/me";
 
 // A show is several model steps plus a Spotify search per track, so give the
 // agent room. This budget covers the POST and the whole stream read.
@@ -24,7 +29,7 @@ const TIMEOUT_MS = 120_000;
 //   { type: "error",  message } a terminal failure; always the last line on failure
 // Once the first byte is flushed the HTTP status is pinned at 200, so every
 // post-stream failure is reported in-band as an `error` line, not a status code.
-// The pre-stream input checks below still use real 4xx codes.
+// The pre-stream input and auth checks below still use real 4xx codes.
 type WireLine =
   | { type: "status"; phase: string }
   | { type: "show"; show: Show }
@@ -49,10 +54,30 @@ function selfOrigin(req: Request): string {
   return new URL(req.url).origin;
 }
 
+// Gate the build. Only the five dashboard-allowlisted Spotify users can hold a
+// valid token, so a successful /me means an allowed caller. This protects the
+// expensive agent run from drive-by abuse; the eve routes themselves are
+// separately locked to this server's Vercel OIDC identity. Fail-closed: any
+// error is treated as "not allowed".
+async function verifySpotifyUser(token: string): Promise<boolean> {
+  try {
+    const res = await fetch(SPOTIFY_ME_URL, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: Request) {
   let brief: string;
+  let excludeKnown = false;
   try {
-    const body = (await req.json()) as { brief?: unknown };
+    const body = (await req.json()) as {
+      brief?: unknown;
+      excludeKnown?: unknown;
+    };
     if (typeof body.brief !== "string" || body.brief.trim() === "") {
       return Response.json(
         { error: "Provide a non-empty 'brief'." },
@@ -60,17 +85,40 @@ export async function POST(req: Request) {
       );
     }
     brief = body.brief.trim();
+    excludeKnown = body.excludeKnown === true;
   } catch {
     return Response.json({ error: "Body must be JSON." }, { status: 400 });
+  }
+
+  // Gate: a valid Spotify user token is required to build, and only allowlisted
+  // users can hold one. Pre-stream, so these use real status codes.
+  const userToken = req.headers.get(USER_TOKEN_HEADER);
+  if (!userToken) {
+    return Response.json(
+      { error: "Connect Spotify to build a show." },
+      { status: 401 },
+    );
+  }
+  if (!(await verifySpotifyUser(userToken))) {
+    return Response.json(
+      { error: "Your Spotify session has expired — reconnect and try again." },
+      { status: 401 },
+    );
   }
 
   // Where this route reaches the mounted eve runtime — same origin as the
   // incoming request, so it follows the deployment wherever it runs.
   const agentBase = selfOrigin(req);
 
-  // The listener's Spotify user token, present only when "exclude my Liked
-  // Songs" is on. Forwarded to eve as-is; the agent checks membership on demand.
-  const userToken = req.headers.get(USER_TOKEN_HEADER);
+  // This server's own Vercel OIDC token authenticates the internal hop to the
+  // eve routes (eve's vercelOidc() accepts same-project tokens). Null in local
+  // dev, where eve admits the loopback call via localDev() instead. Must be read
+  // inside the handler — the token only lives on the request context.
+  const oidcToken = await getVercelOidcToken().catch(() => null);
+
+  // Forward the Spotify token to eve only when the listener opted into
+  // exclusion; the gate above used it regardless.
+  const spotifyToken = excludeKnown ? userToken : null;
 
   const encoder = new TextEncoder();
   const controller = new AbortController();
@@ -81,7 +129,13 @@ export async function POST(req: Request) {
       const emit = (line: WireLine) =>
         ctrl.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
       try {
-        await runBuild(brief, userToken, agentBase, controller.signal, emit);
+        await runBuild(
+          brief,
+          { oidcToken, spotifyToken },
+          agentBase,
+          controller.signal,
+          emit,
+        );
       } catch (err) {
         const message = controller.signal.aborted
           ? "The build timed out before the show was ready."
@@ -109,22 +163,35 @@ export async function POST(req: Request) {
   });
 }
 
+// Credentials for the internal hop to the eve routes: this deployment's OIDC
+// token (the channel's auth walk), plus the listener's Spotify token when
+// exclusion is on (lifted into session auth for search_tracks).
+type HopAuth = { oidcToken: string | null; spotifyToken: string | null };
+
 async function runBuild(
   brief: string,
-  userToken: string | null,
+  auth: HopAuth,
   agentBase: string,
   signal: AbortSignal,
   emit: (line: WireLine) => void,
 ): Promise<void> {
+  // Authenticate the internal hop with this deployment's Vercel OIDC token,
+  // applied to both the create-session call and the stream attach. Omitted in
+  // local dev, where eve admits the loopback call via localDev().
+  const authHeaders: Record<string, string> = auth.oidcToken
+    ? { authorization: `Bearer ${auth.oidcToken}` }
+    : {};
+
   // 1. Start a durable session with the brief as the user message. When the
   //    listener opted in, the Spotify user token rides as a header; the eve
   //    channel's auth walk lifts it into the session's auth attributes, where
-  //    search_tracks reads it to check Liked Songs membership on demand.
+  //    search_tracks reads it to check Liked Songs / top tracks on demand.
   const startRes = await fetch(`${agentBase}/eve/v1/session`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...(userToken ? { [USER_TOKEN_HEADER]: userToken } : {}),
+      ...authHeaders,
+      ...(auth.spotifyToken ? { [USER_TOKEN_HEADER]: auth.spotifyToken } : {}),
     },
     body: JSON.stringify({ message: brief }),
     signal,
@@ -140,7 +207,7 @@ async function runBuild(
   // 2. Attach to that session's NDJSON event stream.
   const streamRes = await fetch(
     `${agentBase}/eve/v1/session/${sessionId}/stream`,
-    { headers: { accept: "application/x-ndjson" }, signal },
+    { headers: { accept: "application/x-ndjson", ...authHeaders }, signal },
   );
   if (!streamRes.ok || !streamRes.body) {
     throw new Error(

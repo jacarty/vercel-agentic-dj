@@ -52,7 +52,7 @@ export default function SavePlaylistButton({ show }: Props) {
         href={state.url}
         target="_blank"
         rel="noreferrer"
-        className="self-start rounded border border-green-600 px-4 py-2 text-sm font-medium text-green-700"
+        className="self-start rounded-card border border-mint-dim px-4 py-2 text-sm font-medium text-mint-dim transition-colors hover:border-mint hover:text-mint"
       >
         Saved ✓ — open in Spotify
       </a>
@@ -66,7 +66,7 @@ export default function SavePlaylistButton({ show }: Props) {
       <button
         onClick={reconnecting ? () => login() : save}
         disabled={state.kind === "saving"}
-        className="self-start rounded bg-green-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+        className="self-start rounded-card bg-mint px-4 py-2 text-sm font-semibold text-on-mint transition-colors hover:bg-mint-hover disabled:opacity-40"
       >
         {state.kind === "saving"
           ? "Saving…"
@@ -75,7 +75,7 @@ export default function SavePlaylistButton({ show }: Props) {
             : "Save as Spotify playlist"}
       </button>
       {state.kind === "error" && (
-        <p className="text-sm text-red-600">{state.message}</p>
+        <p className="text-sm text-red-400">{state.message}</p>
       )}
     </div>
   );

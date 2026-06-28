@@ -11,6 +11,62 @@ export class LibraryScopeError extends Error {
   }
 }
 
+export class EmptyLibraryError extends Error {
+  constructor() {
+    super("Add some Liked Songs first — nothing to seed from.");
+    this.name = "EmptyLibraryError";
+  }
+}
+
+export type LikedTrack = {
+  uri: string;
+  name: string;
+  artist: string;
+};
+
+// Pick one random track from the listener's Liked Songs. Two API calls regardless
+// of library size: read total, then fetch a single page at a random offset.
+export async function pickRandomLikedTrack(
+  token: string,
+): Promise<LikedTrack> {
+  const auth = { authorization: `Bearer ${token}` };
+
+  const metaRes = await fetch(`${API}/me/tracks?limit=1`, { headers: auth });
+  if (!metaRes.ok) throw scopeOr(metaRes);
+
+  const meta = (await metaRes.json()) as { total?: number };
+  const total = meta.total ?? 0;
+  if (total === 0) throw new EmptyLibraryError();
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const offset = Math.floor(Math.random() * total);
+    const res = await fetch(`${API}/me/tracks?limit=1&offset=${offset}`, {
+      headers: auth,
+    });
+    if (!res.ok) throw scopeOr(res);
+
+    const page = (await res.json()) as {
+      items: Array<{
+        track: {
+          uri: string;
+          name: string;
+          artists?: { name: string }[];
+        } | null;
+      }>;
+    };
+    const track = page.items[0]?.track;
+    if (!track?.uri) continue;
+
+    return {
+      uri: track.uri,
+      name: track.name,
+      artist: track.artists?.[0]?.name ?? "Unknown artist",
+    };
+  }
+
+  throw new Error("Couldn't pick a playable track from your Liked Songs.");
+}
+
 // Build the set of track URIs to exclude from a show: the user's Liked Songs
 // plus their top tracks across all three time ranges. Returns a de-duplicated
 // array of spotify:track: URIs.

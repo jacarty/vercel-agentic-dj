@@ -1,4 +1,9 @@
 import type { Show } from "@/lib/show";
+import {
+  EmptyLibraryError,
+  LibraryScopeError,
+  pickRandomLikedTrack,
+} from "@/lib/spotify-library";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { checkRateLimit } from "@vercel/firewall";
 
@@ -37,10 +42,14 @@ const RATE_LIMIT_ID = "dj-build";
 // agent room. This budget covers the POST and the whole stream read.
 const TIMEOUT_MS = 120_000;
 
+const MIN_TRACK_COUNT = 4;
+const MAX_TRACK_COUNT = 20;
+
 // Wire protocol from this route to the browser — NDJSON, one object per line:
 //   { type: "session", sessionId } the durable eve session id; emitted first so
 //                                  the browser can re-attach if the stream drops
 //   { type: "status", phase }      a human-readable build phase for the feed
+//   { type: "seed", name, artist } surprise-me only: the Liked Song anchor
 //   { type: "show",   show }       the finished show; always the last line on success
 //   { type: "error",  message }    a terminal failure; always the last line on failure
 // Once the first byte is flushed the HTTP status is pinned at 200, so every
@@ -49,6 +58,7 @@ const TIMEOUT_MS = 120_000;
 type WireLine =
   | { type: "session"; sessionId: string }
   | { type: "status"; phase: string }
+  | { type: "seed"; name: string; artist: string }
   | { type: "show"; show: Show }
   | { type: "error"; message: string };
 
@@ -90,12 +100,34 @@ async function resolveSpotifyUserId(token: string): Promise<string | null> {
   }
 }
 
-// Two ways to drive this route: start a fresh build from a brief, or re-attach
-// to an existing session whose stream the browser dropped (a timed-out
-// function, a navigation, a flaky connection). Both are gated identically.
+// Three ways to drive this route: a brief, a surprise-me seed from Liked Songs,
+// or re-attach to an existing session whose stream the browser dropped.
 type BuildMode =
   | { kind: "fresh"; brief: string; excludeKnown: boolean }
+  | { kind: "surprise"; count: number }
   | { kind: "resume"; sessionId: string };
+
+function parseTrackCount(raw: unknown): number | null {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
+  const n = Math.round(raw);
+  if (n < MIN_TRACK_COUNT || n > MAX_TRACK_COUNT) return null;
+  return n;
+}
+
+function surpriseBrief(
+  seed: { uri: string; name: string; artist: string },
+  count: number,
+): string {
+  return (
+    `Surprise-me show seeded from the listener's Liked Songs.\n\n` +
+    `Seed track (must appear exactly once, using this URI): "${seed.name}" by ${seed.artist} (${seed.uri})\n\n` +
+    `Programme exactly ${count} tracks. Place the seed where it best serves the energy ` +
+    `arc — it does not have to open the show. Build a cohesive themed set around it: ` +
+    `same vibe, scene, era, or emotional shape. Slots that are not the seed should ` +
+    `feel like discovery — avoid tracks flagged as already in the listener's library. ` +
+    `Do not substitute remixes/alternate versions of the seed.`
+  );
+}
 
 export async function POST(req: Request) {
   let mode: BuildMode;
@@ -103,6 +135,8 @@ export async function POST(req: Request) {
     const body = (await req.json()) as {
       brief?: unknown;
       excludeKnown?: unknown;
+      surpriseMe?: unknown;
+      count?: unknown;
       resumeSessionId?: unknown;
     };
     if (
@@ -110,6 +144,17 @@ export async function POST(req: Request) {
       body.resumeSessionId.trim() !== ""
     ) {
       mode = { kind: "resume", sessionId: body.resumeSessionId.trim() };
+    } else if (body.surpriseMe === true) {
+      const count = parseTrackCount(body.count);
+      if (count === null) {
+        return Response.json(
+          {
+            error: `Provide a track count between ${MIN_TRACK_COUNT} and ${MAX_TRACK_COUNT}.`,
+          },
+          { status: 400 },
+        );
+      }
+      mode = { kind: "surprise", count };
     } else if (typeof body.brief === "string" && body.brief.trim() !== "") {
       mode = {
         kind: "fresh",
@@ -148,7 +193,7 @@ export async function POST(req: Request) {
   // live on the dashboard rule named by RATE_LIMIT_ID). Resumes are never
   // charged — they re-attach to an already-counted build. Fail open: a firewall
   // hiccup shouldn't block a legitimate build for one of five trusted users.
-  if (mode.kind === "fresh") {
+  if (mode.kind === "fresh" || mode.kind === "surprise") {
     let rateLimited = false;
     try {
       ({ rateLimited } = await checkRateLimit(RATE_LIMIT_ID, {
@@ -190,6 +235,18 @@ export async function POST(req: Request) {
       try {
         if (mode.kind === "resume") {
           await runResume(mode.sessionId, oidcToken, agentBase, controller.signal, emit);
+        } else if (mode.kind === "surprise") {
+          emit({ type: "status", phase: "Picking a seed from your library…" });
+          const seed = await pickRandomLikedTrack(userToken);
+          emit({ type: "seed", name: seed.name, artist: seed.artist });
+          const brief = surpriseBrief(seed, mode.count);
+          await runBuild(
+            brief,
+            { oidcToken, spotifyToken: userToken },
+            agentBase,
+            controller.signal,
+            emit,
+          );
         } else {
           // Forward the Spotify token to eve only when the listener opted into
           // exclusion; the gate above used it regardless.
@@ -203,11 +260,19 @@ export async function POST(req: Request) {
           );
         }
       } catch (err) {
-        const message = controller.signal.aborted
-          ? "The build timed out before the show was ready."
-          : err instanceof Error
-            ? err.message
-            : String(err);
+        let message: string;
+        if (controller.signal.aborted) {
+          message = "The build timed out before the show was ready.";
+        } else if (err instanceof LibraryScopeError) {
+          message =
+            "Reconnect Spotify to grant library access for Surprise me.";
+        } else if (err instanceof EmptyLibraryError) {
+          message = err.message;
+        } else if (err instanceof Error) {
+          message = err.message;
+        } else {
+          message = String(err);
+        }
         emit({ type: "error", message });
       } finally {
         clearTimeout(timeout);

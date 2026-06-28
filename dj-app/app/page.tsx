@@ -55,16 +55,31 @@ export default function Home() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-      <h1 className="text-2xl font-semibold">Agentic DJ</h1>
+    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center gap-8 px-5 pb-16 pt-24">
+      {/* Hero — mint monogram + Raleway wordmark, matching the brand. */}
+      <header className="flex flex-col items-center gap-3 text-center">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-mint font-heading text-lg font-extrabold tracking-tight text-on-mint">
+          DJ
+        </div>
+        <h1 className="font-heading text-3xl font-extrabold tracking-tight">
+          Agentic Radio DJ
+        </h1>
+        <p className="max-w-md text-sm text-fg-secondary">
+          Brief an AI DJ and it crate-digs a themed show with live commentary,
+          played through Spotify.
+        </p>
+      </header>
 
       {loading ? (
-        <p className="text-neutral-500">Loading…</p>
+        <p className="text-fg-muted">Loading…</p>
       ) : profile ? (
-        <div className="flex flex-col items-center gap-6">
-          <p>
-            Connected as <strong>{profile.display_name}</strong>
-            {profile.product ? ` (${profile.product})` : ""}
+        <div className="flex w-full flex-col items-center gap-6">
+          <p className="text-sm text-fg-secondary">
+            Connected as{" "}
+            <strong className="font-semibold text-fg">
+              {profile.display_name}
+            </strong>
+            {profile.product ? ` · ${profile.product}` : ""}
           </p>
           <WebPlayer show={show} onNowPlaying={setNowPlayingUri} />
           <button
@@ -72,7 +87,7 @@ export default function Home() {
               logout();
               location.reload();
             }}
-            className="rounded bg-neutral-800 px-4 py-2 text-white"
+            className="rounded-card border border-border bg-card px-4 py-2 text-sm text-fg-secondary transition-colors hover:border-mint-dim hover:text-fg"
           >
             Disconnect
           </button>
@@ -80,15 +95,14 @@ export default function Home() {
       ) : (
         <button
           onClick={() => login()}
-          className="rounded bg-green-600 px-5 py-2 font-medium text-white"
+          className="rounded-card bg-mint px-5 py-2 font-semibold text-on-mint transition-colors hover:bg-mint-hover"
         >
           Connect Spotify
         </button>
       )}
 
-      {/* Building a show is independent of login; playing it needs Premium, and
-          the exclusion toggle needs a connection to read the library. */}
-      <ShowBuilder onShow={handleShow} connected={!!profile} />
+      {/* Generate requires Spotify (route gates on token); play needs Premium. */}
+      <ShowBuilder onShow={handleShow} connected={!loading && !!profile} />
 
       {show && (
         <>

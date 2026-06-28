@@ -61,6 +61,7 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
     userPickedRef.current = userPicked;
   }, [userPicked]);
   const pollRef = useRef<() => void>(() => {});
+  const sdkGenerationRef = useRef(0);
 
   const targetDeviceId = selectedDeviceId ?? sdkDeviceId;
 
@@ -68,11 +69,81 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
   //    appears in the picker. We don't read playback state from it (it only
   //    reports its own device); the poll below is the single source of truth.
   useEffect(() => {
+    const generation = ++sdkGenerationRef.current;
+
+    // #region agent log
+    fetch("http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "45bf9d",
+      },
+      body: JSON.stringify({
+        sessionId: "45bf9d",
+        runId: "pre-fix",
+        hypothesisId: "A",
+        location: "WebPlayer.tsx:sdk-effect",
+        message: "SDK effect mount",
+        data: {
+          hasSpotify: !!window.Spotify,
+          hasScriptTag: !!document.getElementById("spotify-sdk"),
+          ua: navigator.userAgent.slice(0, 80),
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+    // #endregion
+
     function init() {
+      if (generation !== sdkGenerationRef.current) return;
+
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Debug-Session-Id": "45bf9d",
+          },
+          body: JSON.stringify({
+            sessionId: "45bf9d",
+            runId: "pre-fix",
+            hypothesisId: "A",
+            location: "WebPlayer.tsx:init",
+            message: "SDK init() called",
+            data: {},
+            timestamp: Date.now(),
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
+
       const player = new Spotify.Player({
         name: "Agentic DJ",
         getOAuthToken: async (cb) => {
           const token = await getAccessToken();
+          // #region agent log
+          fetch(
+            "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Debug-Session-Id": "45bf9d",
+              },
+              body: JSON.stringify({
+                sessionId: "45bf9d",
+                runId: "pre-fix",
+                hypothesisId: "C",
+                location: "WebPlayer.tsx:getOAuthToken",
+                message: "SDK requested OAuth token",
+                data: { hasToken: !!token },
+                timestamp: Date.now(),
+              }),
+            },
+          ).catch(() => {});
+          // #endregion
           if (token) cb(token);
         },
         volume: 0.7,
@@ -80,18 +151,123 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
       sdkPlayerRef.current = player;
 
       player.addListener("ready", ({ device_id }) => {
+        if (generation !== sdkGenerationRef.current) return;
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "45bf9d",
+            },
+            body: JSON.stringify({
+              sessionId: "45bf9d",
+              runId: "pre-fix",
+              hypothesisId: "D",
+              location: "WebPlayer.tsx:ready",
+              message: "SDK ready event",
+              data: { device_id },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
         setSdkDeviceId(device_id);
         setStatus("Ready");
       });
       player.addListener("not_ready", () => setStatus("Browser device offline"));
-      player.addListener("authentication_error", ({ message }) =>
-        setStatus(`Auth error: ${message}`),
-      );
+      player.addListener("authentication_error", ({ message }) => {
+        if (generation !== sdkGenerationRef.current) return;
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "45bf9d",
+            },
+            body: JSON.stringify({
+              sessionId: "45bf9d",
+              runId: "pre-fix",
+              hypothesisId: "C",
+              location: "WebPlayer.tsx:authentication_error",
+              message: "SDK auth error",
+              data: { message },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
+        setStatus(`Auth error: ${message}`);
+      });
       player.addListener("account_error", () =>
         setStatus("Account error — Spotify Premium is required"),
       );
+      // Fired when the browser can't host playback at all — almost always a
+      // missing EME/Widevine CDM (the VS Code Simple Browser, or a browser with
+      // DRM disabled). Surfaced so the player doesn't sit on "Loading player…".
+      player.addListener("initialization_error", ({ message }) => {
+        if (generation !== sdkGenerationRef.current) return;
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "45bf9d",
+            },
+            body: JSON.stringify({
+              sessionId: "45bf9d",
+              runId: "pre-fix",
+              hypothesisId: "D",
+              location: "WebPlayer.tsx:initialization_error",
+              message: "SDK initialization error",
+              data: { message },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
+        setStatus(
+          "This browser can't host Spotify playback (needs Widevine). Pick another device below, or open in Chrome, Edge, or Firefox.",
+        );
+      });
+      player.addListener("playback_error", ({ message }) =>
+        setStatus(`Playback error: ${message}`),
+      );
 
-      player.connect();
+      player.connect().then((ok) => {
+        if (generation !== sdkGenerationRef.current) return;
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "45bf9d",
+            },
+            body: JSON.stringify({
+              sessionId: "45bf9d",
+              runId: "pre-fix",
+              hypothesisId: "D",
+              location: "WebPlayer.tsx:connect",
+              message: "SDK connect() resolved",
+              data: { ok },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
+        if (!ok) {
+          setStatus(
+            "Player couldn't start — this browser may not support Spotify playback (needs Widevine/EME). Try Chrome or Edge.",
+          );
+        }
+      });
     }
 
     window.onSpotifyWebPlaybackSDKReady = init;
@@ -102,10 +278,81 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
       script.id = "spotify-sdk";
       script.src = "https://sdk.scdn.co/spotify-player.js";
       script.async = true;
+      script.onload = () => {
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "45bf9d",
+            },
+            body: JSON.stringify({
+              sessionId: "45bf9d",
+              runId: "pre-fix",
+              hypothesisId: "A",
+              location: "WebPlayer.tsx:script-onload",
+              message: "Spotify SDK script loaded",
+              data: { hasSpotify: !!window.Spotify },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
+      };
+      script.onerror = () => {
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "45bf9d",
+            },
+            body: JSON.stringify({
+              sessionId: "45bf9d",
+              runId: "pre-fix",
+              hypothesisId: "A",
+              location: "WebPlayer.tsx:script-onerror",
+              message: "Spotify SDK script failed to load",
+              data: {},
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
+        setStatus(
+          "Couldn't load the Spotify player script — check for an ad/track blocker.",
+        );
+      };
       document.body.appendChild(script);
     }
 
     return () => {
+      sdkGenerationRef.current += 1;
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Debug-Session-Id": "45bf9d",
+          },
+          body: JSON.stringify({
+            sessionId: "45bf9d",
+            runId: "pre-fix",
+            hypothesisId: "B",
+            location: "WebPlayer.tsx:sdk-cleanup",
+            message: "SDK effect cleanup — disconnecting player",
+            data: {},
+            timestamp: Date.now(),
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
       sdkPlayerRef.current?.disconnect();
     };
   }, []);
@@ -128,6 +375,16 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
             devices: SpotifyDevice[];
           };
           setDevices(list);
+          // When the browser SDK isn't available, auto-pick a Connect device so
+          // Play show isn't blocked waiting for a local sdkDeviceId.
+          if (!userPickedRef.current && !sdkDeviceIdRef.current && list.length > 0) {
+            setSelectedDeviceId((prev) => {
+              if (prev) return prev;
+              const active = list.find((d) => d.id && d.is_active);
+              const any = list.find((d) => d.id);
+              return active?.id ?? any?.id ?? null;
+            });
+          }
         }
 
         const playRes = await fetch(`${API}/me/player`, { headers });
@@ -223,18 +480,78 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
     return `?device_id=${encodeURIComponent(sel)}`;
   }
 
-  async function playShow() {
-    if (!show) return;
-    const token = await getAccessToken();
-    if (!token) return;
-    await fetch(`${API}/me/player/play${targetQuery()}`, {
+  async function transferPlayback(token: string, deviceId: string) {
+    await fetch(`${API}/me/player`, {
       method: "PUT",
       headers: {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ uris: show.slots.map((s) => s.trackUri) }),
+      body: JSON.stringify({ device_ids: [deviceId], play: false }),
     });
+  }
+
+  async function playShow() {
+    if (!show) return;
+    const token = await getAccessToken();
+    if (!token) return;
+    const deviceId = selectedDeviceId ?? sdkDeviceId;
+    const query = targetQuery();
+    const uris = show.slots.map((s) => s.trackUri);
+    let res = await fetch(`${API}/me/player/play${query}`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ uris }),
+    });
+    // 404 usually means no active device — transfer first, then retry.
+    if (
+      res.status === 404 &&
+      deviceId &&
+      deviceId !== ACTIVE_TARGET
+    ) {
+      await transferPlayback(token, deviceId);
+      res = await fetch(`${API}/me/player/play${query}`, {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ uris }),
+      });
+    }
+    // #region agent log
+    fetch("http://127.0.0.1:7393/ingest/e94540e2-7fbb-4e2a-9bb0-f460047ce72c", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "45bf9d",
+      },
+      body: JSON.stringify({
+        sessionId: "45bf9d",
+        runId: "post-fix",
+        hypothesisId: "E",
+        location: "WebPlayer.tsx:playShow",
+        message: "playShow API response",
+        data: {
+          status: res.status,
+          ok: res.ok,
+          targetDeviceId: deviceId,
+          query,
+          uriCount: uris.length,
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+    // #endregion
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 120);
+      setStatus(`Play failed (${res.status})${detail ? `: ${detail}` : ""}`);
+      return;
+    }
+    if (sdkDeviceId) setStatus("Ready");
     refreshSoon();
   }
 
@@ -274,18 +591,18 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
     selectedDeviceId === ACTIVE_TARGET && playback?.deviceRestricted;
 
   return (
-    <div className="flex w-full max-w-xl flex-col items-center gap-3">
-      <p className="text-sm text-neutral-500">Player: {status}</p>
+    <div className="flex w-full max-w-xl flex-col items-center gap-3 rounded-card-lg border border-border bg-card p-5">
+      <p className="text-sm text-fg-muted">Player: {status}</p>
 
       <label className="flex items-center gap-2 text-sm">
-        <span className="text-neutral-500">Device</span>
+        <span className="text-fg-muted">Device</span>
         <select
           value={selectedDeviceId ?? ""}
           onChange={(e) => {
             setSelectedDeviceId(e.target.value || null);
             setUserPicked(true);
           }}
-          className="rounded border border-neutral-300 bg-transparent px-2 py-1"
+          className="rounded-card border border-border bg-bg-alt px-2 py-1 text-fg outline-none transition-colors focus:border-mint-dim"
         >
           {deviceOptions.length === 0 && !showActiveSentinel && (
             <option value="">No devices found</option>
@@ -314,21 +631,21 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
         <button
           onClick={playShow}
           disabled={!targetDeviceId || !show}
-          className="rounded bg-green-600 px-5 py-2 font-medium text-white disabled:opacity-40"
+          className="rounded-card bg-mint px-5 py-2 font-semibold text-on-mint transition-colors hover:bg-mint-hover disabled:opacity-40"
         >
           Play show
         </button>
         <button
           onClick={togglePlay}
           disabled={!playback}
-          className="rounded bg-neutral-800 px-5 py-2 font-medium text-white disabled:opacity-40"
+          className="rounded-card border border-border bg-bg-alt px-5 py-2 font-medium text-fg transition-colors hover:border-mint-dim disabled:opacity-40"
         >
           {playback?.isPlaying ? "Pause" : "Resume"}
         </button>
       </div>
 
       {restrictedActiveSelected && (
-        <p className="max-w-md text-center text-xs text-amber-600">
+        <p className="max-w-md text-center text-xs text-amber-400">
           {playback!.deviceName}{" "}is a restricted device — Spotify won&apos;t let
           the web app control it directly. Pick this browser or another device
           to play the show (playback will move there), or transfer playback in
@@ -337,22 +654,22 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
       )}
 
       {playback && (
-        <p className="text-sm">
-          <span className="text-neutral-500">Now playing:</span>{" "}
-          <strong>{playback.trackName}</strong>
+        <p className="text-sm text-fg">
+          <span className="text-fg-muted">Now playing:</span>{" "}
+          <strong className="font-semibold">{playback.trackName}</strong>
           {playback.artist ? ` — ${playback.artist}` : ""}
           {playback.deviceName ? (
-            <span className="text-neutral-500"> on {playback.deviceName}</span>
+            <span className="text-fg-muted"> on {playback.deviceName}</span>
           ) : null}
         </p>
       )}
 
       {playback && (
-        <div className="flex w-full items-center gap-2 text-xs text-neutral-500">
+        <div className="flex w-full items-center gap-2 text-xs text-fg-muted">
           <span className="tabular-nums">{fmtTime(playback.progressMs)}</span>
-          <div className="h-1 flex-1 overflow-hidden rounded bg-neutral-200">
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-bg-alt">
             <div
-              className="h-full bg-green-600"
+              className="h-full bg-mint"
               style={{ width: `${progressPct(playback)}%` }}
             />
           </div>
@@ -361,7 +678,7 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
       )}
 
       {!show && (
-        <p className="text-xs text-neutral-400">Generate a show to play it.</p>
+        <p className="text-xs text-fg-muted">Generate a show to play it.</p>
       )}
     </div>
   );

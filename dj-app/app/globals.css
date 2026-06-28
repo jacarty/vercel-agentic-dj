@@ -1,26 +1,197 @@
 @import "tailwindcss";
 
+/* =====================================================================
+   James Carty brand tokens — "Paradigm Shift" / mint accent /
+   Raleway + Source Sans. Ported from vercel-dashboard so the DJ app
+   sits in the same family as jamescarty.co.uk and its sibling projects.
+   Light values live on :root; dark on [data-theme="dark"]. This app
+   defaults to dark (set on <html> in layout.tsx).
+   ===================================================================== */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --mint: #49fcd4;
+  --mint-dim: #43d9b8;
+  --mint-hover: #2ee4bb;
+  --mint-soft: rgba(73, 252, 212, 0.08);
+  --mint-glow: rgba(73, 252, 212, 0.15);
+  --bg: #ffffff;
+  --bg-alt: #f7f8fa;
+  --bg-card: rgba(255, 255, 255, 0.9);
+  --text: #1a1a1a;
+  --text-secondary: #6b7280;
+  --text-muted: #9ca3af;
+  --border: #e5e7eb;
+  --border-light: #f0f0f0;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.08);
+  --radius: 0.325rem;
+  --radius-lg: 0.5rem;
+  --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  /* Dark navy text used on mint surfaces — mint is too light for white. */
+  --on-mint: #0a1628;
+  --violet: #7f77dd;
 }
 
+[data-theme="dark"] {
+  --mint: #49fcd4;
+  --mint-dim: #43d9b8;
+  --mint-hover: #5ffedd;
+  --mint-soft: rgba(73, 252, 212, 0.06);
+  --mint-glow: rgba(73, 252, 212, 0.1);
+  --bg: #0f0f1a;
+  --bg-alt: #141425;
+  --bg-card: #1a1a2e;
+  --text: #e8e8ec;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --border: #2a2a40;
+  --border-light: #1f1f35;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.4);
+}
+
+/* Expose the brand tokens to Tailwind v4 as utilities (bg-bg, text-fg-muted,
+   bg-mint, border-border, font-heading, rounded-card, …). `inline` keeps them
+   as var() references, so the light/dark switch happens live at runtime. */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-bg-alt: var(--bg-alt);
+  --color-card: var(--bg-card);
+  --color-fg: var(--text);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-border-light: var(--border-light);
+  --color-mint: var(--mint);
+  --color-mint-dim: var(--mint-dim);
+  --color-mint-hover: var(--mint-hover);
+  --color-mint-soft: var(--mint-soft);
+  --color-on-mint: var(--on-mint);
+  --color-violet: var(--violet);
+
+  --radius-card: var(--radius);
+  --radius-card-lg: var(--radius-lg);
+
+  --font-heading: var(--font-raleway);
+  --font-body: var(--font-source);
+  --font-sans: var(--font-source);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* ── Base typography ── matches the dashboard's pt-based scale and feel. */
+html {
+  font-size: 14pt;
+  scroll-behavior: smooth;
+}
+
+@media screen and (max-width: 768px) {
+  html {
+    font-size: 13pt;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  html {
+    font-size: 12pt;
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-source), "Source Sans 3", -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  font-weight: 300;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  transition: background var(--transition), color var(--transition);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-raleway), "Raleway", sans-serif;
+}
+
+/* Small uppercase, letter-spaced Raleway label — the signature section/eyebrow
+   treatment across the brand. Apply with className="eyebrow". */
+.eyebrow {
+  font-family: var(--font-raleway), "Raleway", sans-serif;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.175em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* ── Fixed back-bar ── shared chrome across every project site. */
+.back-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10001;
+  padding: 0.6rem 1.5rem;
+  background: var(--bg-card);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.back-bar a.back-link {
+  font-family: var(--font-source), sans-serif;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  text-decoration: none;
+  letter-spacing: 0.02em;
+  transition: color var(--transition);
+}
+
+.back-bar a.back-link:hover {
+  color: var(--text);
+}
+
+.back-bar .back-arrow {
+  color: var(--mint-dim);
+  margin-right: 0.4rem;
+}
+
+/* ── Theme toggle ── 42px circle, sun in light / moon in dark. */
+.theme-toggle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--text-secondary);
+  transition: border-color var(--transition), color var(--transition);
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.theme-toggle:hover {
+  border-color: var(--mint-dim);
+  color: var(--mint-dim);
+}
+
+.theme-toggle .icon-moon {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .icon-sun {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .icon-moon {
+  display: inline;
 }

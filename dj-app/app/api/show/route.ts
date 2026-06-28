@@ -1,5 +1,6 @@
 import type { Show } from "@/lib/show";
 import { getVercelOidcToken } from "@vercel/oidc";
+import { checkRateLimit } from "@vercel/firewall";
 
 // Runs server-side. eve is mounted in this same Next.js app via withEve, so the
 // agent is reachable on this deployment's own origin — no separate agent host,
@@ -8,6 +9,13 @@ import { getVercelOidcToken } from "@vercel/oidc";
 // route authenticates the hop with its own Vercel OIDC token (see runBuild and
 // agent/channels). Node runtime: we read the response body as a stream.
 export const runtime = "nodejs";
+
+// The build holds this function open for the whole stream walk (TIMEOUT_MS
+// below). The platform default can be shorter than that, so pin a ceiling that
+// covers the budget with headroom. 300s is the Hobby maximum with Fluid Compute
+// (Pro/Enterprise allow up to 800); the route's own 120s abort fires long
+// before this, so this is just the platform safety margin.
+export const maxDuration = 300;
 
 // Header carrying the listener's Spotify user token. It's required on every
 // build — the gate verifies it against Spotify's /me, and only the five
@@ -19,18 +27,27 @@ const USER_TOKEN_HEADER = "x-spotify-user-token";
 
 const SPOTIFY_ME_URL = "https://api.spotify.com/v1/me";
 
+// The Rate limit ID of the Vercel WAF rule that caps fresh builds per user.
+// Must match the "Rate limit ID" of the @vercel/firewall rule created in the
+// dashboard (Firewall → Configure → New Rule). The window and request limit
+// live on that rule, so the policy is tunable without a redeploy.
+const RATE_LIMIT_ID = "dj-build";
+
 // A show is several model steps plus a Spotify search per track, so give the
 // agent room. This budget covers the POST and the whole stream read.
 const TIMEOUT_MS = 120_000;
 
 // Wire protocol from this route to the browser — NDJSON, one object per line:
-//   { type: "status", phase }   a human-readable build phase for the feed
-//   { type: "show",   show }     the finished show; always the last line on success
-//   { type: "error",  message } a terminal failure; always the last line on failure
+//   { type: "session", sessionId } the durable eve session id; emitted first so
+//                                  the browser can re-attach if the stream drops
+//   { type: "status", phase }      a human-readable build phase for the feed
+//   { type: "show",   show }       the finished show; always the last line on success
+//   { type: "error",  message }    a terminal failure; always the last line on failure
 // Once the first byte is flushed the HTTP status is pinned at 200, so every
 // post-stream failure is reported in-band as an `error` line, not a status code.
 // The pre-stream input and auth checks below still use real 4xx codes.
 type WireLine =
+  | { type: "session"; sessionId: string }
   | { type: "status"; phase: string }
   | { type: "show"; show: Show }
   | { type: "error"; message: string };
@@ -54,44 +71,64 @@ function selfOrigin(req: Request): string {
   return new URL(req.url).origin;
 }
 
-// Gate the build. Only the five dashboard-allowlisted Spotify users can hold a
-// valid token, so a successful /me means an allowed caller. This protects the
-// expensive agent run from drive-by abuse; the eve routes themselves are
-// separately locked to this server's Vercel OIDC identity. Fail-closed: any
-// error is treated as "not allowed".
-async function verifySpotifyUser(token: string): Promise<boolean> {
+// Gate the build, and resolve the caller's stable Spotify user id in the same
+// /me call. Only the five dashboard-allowlisted users can hold a valid token,
+// so a returned id means an allowed caller; null means reject. The id (not the
+// rotating access token) is what we key the rate limit on. The eve routes
+// themselves are separately locked to this server's Vercel OIDC identity.
+// Fail-closed: any error resolves to null (not allowed).
+async function resolveSpotifyUserId(token: string): Promise<string | null> {
   try {
     const res = await fetch(SPOTIFY_ME_URL, {
       headers: { authorization: `Bearer ${token}` },
     });
-    return res.ok;
+    if (!res.ok) return null;
+    const me = (await res.json()) as { id?: unknown };
+    return typeof me.id === "string" && me.id !== "" ? me.id : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+// Two ways to drive this route: start a fresh build from a brief, or re-attach
+// to an existing session whose stream the browser dropped (a timed-out
+// function, a navigation, a flaky connection). Both are gated identically.
+type BuildMode =
+  | { kind: "fresh"; brief: string; excludeKnown: boolean }
+  | { kind: "resume"; sessionId: string };
+
 export async function POST(req: Request) {
-  let brief: string;
-  let excludeKnown = false;
+  let mode: BuildMode;
   try {
     const body = (await req.json()) as {
       brief?: unknown;
       excludeKnown?: unknown;
+      resumeSessionId?: unknown;
     };
-    if (typeof body.brief !== "string" || body.brief.trim() === "") {
+    if (
+      typeof body.resumeSessionId === "string" &&
+      body.resumeSessionId.trim() !== ""
+    ) {
+      mode = { kind: "resume", sessionId: body.resumeSessionId.trim() };
+    } else if (typeof body.brief === "string" && body.brief.trim() !== "") {
+      mode = {
+        kind: "fresh",
+        brief: body.brief.trim(),
+        excludeKnown: body.excludeKnown === true,
+      };
+    } else {
       return Response.json(
         { error: "Provide a non-empty 'brief'." },
         { status: 400 },
       );
     }
-    brief = body.brief.trim();
-    excludeKnown = body.excludeKnown === true;
   } catch {
     return Response.json({ error: "Body must be JSON." }, { status: 400 });
   }
 
-  // Gate: a valid Spotify user token is required to build, and only allowlisted
-  // users can hold one. Pre-stream, so these use real status codes.
+  // Gate: a valid Spotify user token is required to build or resume, and only
+  // allowlisted users can hold one. The same /me call yields the stable user id
+  // we key the rate limit on. Pre-stream, so these use real status codes.
   const userToken = req.headers.get(USER_TOKEN_HEADER);
   if (!userToken) {
     return Response.json(
@@ -99,11 +136,37 @@ export async function POST(req: Request) {
       { status: 401 },
     );
   }
-  if (!(await verifySpotifyUser(userToken))) {
+  const userId = await resolveSpotifyUserId(userToken);
+  if (!userId) {
     return Response.json(
       { error: "Your Spotify session has expired — reconnect and try again." },
       { status: 401 },
     );
+  }
+
+  // Rate-limit fresh builds per user via the Vercel WAF rule (the window/limit
+  // live on the dashboard rule named by RATE_LIMIT_ID). Resumes are never
+  // charged — they re-attach to an already-counted build. Fail open: a firewall
+  // hiccup shouldn't block a legitimate build for one of five trusted users.
+  if (mode.kind === "fresh") {
+    let rateLimited = false;
+    try {
+      ({ rateLimited } = await checkRateLimit(RATE_LIMIT_ID, {
+        request: req,
+        rateLimitKey: userId,
+      }));
+    } catch {
+      rateLimited = false;
+    }
+    if (rateLimited) {
+      return Response.json(
+        {
+          error:
+            "You've reached the build limit for now — give it a little while and try again.",
+        },
+        { status: 429 },
+      );
+    }
   }
 
   // Where this route reaches the mounted eve runtime — same origin as the
@@ -116,10 +179,6 @@ export async function POST(req: Request) {
   // inside the handler — the token only lives on the request context.
   const oidcToken = await getVercelOidcToken().catch(() => null);
 
-  // Forward the Spotify token to eve only when the listener opted into
-  // exclusion; the gate above used it regardless.
-  const spotifyToken = excludeKnown ? userToken : null;
-
   const encoder = new TextEncoder();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -129,13 +188,20 @@ export async function POST(req: Request) {
       const emit = (line: WireLine) =>
         ctrl.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
       try {
-        await runBuild(
-          brief,
-          { oidcToken, spotifyToken },
-          agentBase,
-          controller.signal,
-          emit,
-        );
+        if (mode.kind === "resume") {
+          await runResume(mode.sessionId, oidcToken, agentBase, controller.signal, emit);
+        } else {
+          // Forward the Spotify token to eve only when the listener opted into
+          // exclusion; the gate above used it regardless.
+          const spotifyToken = mode.excludeKnown ? userToken : null;
+          await runBuild(
+            mode.brief,
+            { oidcToken, spotifyToken },
+            agentBase,
+            controller.signal,
+            emit,
+          );
+        }
       } catch (err) {
         const message = controller.signal.aborted
           ? "The build timed out before the show was ready."
@@ -149,7 +215,8 @@ export async function POST(req: Request) {
       }
     },
     cancel() {
-      // Browser navigated away or aborted; stop reading from the agent.
+      // Browser navigated away or aborted; stop reading from the agent. The eve
+      // session keeps running durably, so the browser can re-attach via resume.
       clearTimeout(timeout);
       controller.abort();
     },
@@ -168,6 +235,12 @@ export async function POST(req: Request) {
 // exclusion is on (lifted into session auth for search_tracks).
 type HopAuth = { oidcToken: string | null; spotifyToken: string | null };
 
+// OIDC bearer for the internal hop, applied to every eve call. Omitted in local
+// dev, where eve admits the loopback call via localDev().
+function oidcHeaders(oidcToken: string | null): Record<string, string> {
+  return oidcToken ? { authorization: `Bearer ${oidcToken}` } : {};
+}
+
 async function runBuild(
   brief: string,
   auth: HopAuth,
@@ -175,13 +248,6 @@ async function runBuild(
   signal: AbortSignal,
   emit: (line: WireLine) => void,
 ): Promise<void> {
-  // Authenticate the internal hop with this deployment's Vercel OIDC token,
-  // applied to both the create-session call and the stream attach. Omitted in
-  // local dev, where eve admits the loopback call via localDev().
-  const authHeaders: Record<string, string> = auth.oidcToken
-    ? { authorization: `Bearer ${auth.oidcToken}` }
-    : {};
-
   // 1. Start a durable session with the brief as the user message. When the
   //    listener opted in, the Spotify user token rides as a header; the eve
   //    channel's auth walk lifts it into the session's auth attributes, where
@@ -190,7 +256,7 @@ async function runBuild(
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...authHeaders,
+      ...oidcHeaders(auth.oidcToken),
       ...(auth.spotifyToken ? { [USER_TOKEN_HEADER]: auth.spotifyToken } : {}),
     },
     body: JSON.stringify({ message: brief }),
@@ -204,26 +270,71 @@ async function runBuild(
   const { sessionId } = (await startRes.json()) as { sessionId?: string };
   if (!sessionId) throw new Error("Agent did not return a sessionId.");
 
-  // 2. Attach to that session's NDJSON event stream.
-  const streamRes = await fetch(
+  // Surface the session id before any phase, so a browser whose stream drops
+  // can re-attach to this exact build instead of starting a new one.
+  emit({ type: "session", sessionId });
+
+  // 2 + 3. Attach to the session's event stream from the start and walk it.
+  await attachAndWalk(
     `${agentBase}/eve/v1/session/${sessionId}/stream`,
-    { headers: { accept: "application/x-ndjson", ...authHeaders }, signal },
+    oidcHeaders(auth.oidcToken),
+    signal,
+    emit,
   );
+}
+
+async function runResume(
+  sessionId: string,
+  oidcToken: string | null,
+  agentBase: string,
+  signal: AbortSignal,
+  emit: (line: WireLine) => void,
+): Promise<void> {
+  // Echo the id back so the browser confirms which session it re-attached to.
+  emit({ type: "session", sessionId });
+
+  // eve's stream is durable and fully replayable: startIndex=0 rewinds to the
+  // first recorded event and then continues live. So a reconnect that lands
+  // *after* the show was finalised still replays the finalize result — the walk
+  // below can't miss it — and a reconnect to a still-running build catches up
+  // and follows it to completion.
+  await attachAndWalk(
+    `${agentBase}/eve/v1/session/${encodeURIComponent(sessionId)}/stream?startIndex=0`,
+    oidcHeaders(oidcToken),
+    signal,
+    emit,
+  );
+}
+
+// Attach to an eve session stream and translate it into wire lines. Shared by
+// fresh builds and resumes — the only difference is the URL (a resume rewinds
+// with startIndex=0). Emits status phases, finishes on a completed show, and
+// throws on a terminal agent failure or a stream that ends without a show.
+async function attachAndWalk(
+  streamUrl: string,
+  authHeaders: Record<string, string>,
+  signal: AbortSignal,
+  emit: (line: WireLine) => void,
+): Promise<void> {
+  const streamRes = await fetch(streamUrl, {
+    headers: { accept: "application/x-ndjson", ...authHeaders },
+    signal,
+  });
   if (!streamRes.ok || !streamRes.body) {
     throw new Error(
       `Agent stream failed: ${streamRes.status} ${await streamRes.text()}`,
     );
   }
 
-  // 3. Walk the stream. Translate each event into a generic build phase for the
-  //    feed, dedupe consecutive identical phases (so N track searches collapse
-  //    into one "Crate-digging…" line), and finish on a *completed*
-  //    finalize_show result.
+  // Walk the stream. Translate each event into a generic build phase for the
+  // feed, dedupe consecutive identical phases (so N track searches collapse
+  // into one "Crate-digging…" line), and finish on a *completed* finalize_show
+  // result.
   //
-  //    A failed finalize_show attempt does NOT end the walk: eve hands the tool
-  //    error back to the model, which can re-pick and call finalize_show again.
-  //    We remember the last failure reason and only report it if the turn
-  //    actually ends without a successful finalisation.
+  // A failed finalize_show attempt does NOT end the walk: eve hands the tool
+  // error back to the model, which can re-pick and call finalize_show again. We
+  // remember the last failure reason and only report it if the turn actually
+  // ends without a successful finalisation.
   let lastPhase: string | null = null;
   let lastFinalizeError: string | null = null;
 

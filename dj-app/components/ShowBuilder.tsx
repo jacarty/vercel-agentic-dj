@@ -17,12 +17,13 @@ type Props = {
 type WireLine =
   | { type: "session"; sessionId: string }
   | { type: "status"; phase: string }
+  | { type: "seed"; name: string; artist: string }
   | { type: "show"; show: Show }
   | { type: "error"; message: string };
 
 const DEFAULT_COUNT = 9;
 const MIN_COUNT = 4;
-const MAX_COUNT = 15;
+const MAX_COUNT = 20;
 
 // In-flight build marker. The route emits the eve session id as the first wire
 // line; we stash it here so a dropped stream — a timed-out function, a flaky
@@ -44,6 +45,10 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [needsReconnect, setNeedsReconnect] = useState(false);
   const [feed, setFeed] = useState<string[]>([]);
+  const [surpriseSeed, setSurpriseSeed] = useState<{
+    name: string;
+    artist: string;
+  } | null>(null);
 
   // The session id of the build currently streaming, if any. A ref (not state)
   // because the stream walk reads and writes it without needing a re-render.
@@ -90,6 +95,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     // Each attach rebuilds the feed: a resume rewinds the stream to the start,
     // so the replayed phases reconstruct the same list rather than duplicating.
     setFeed([]);
+    setSurpriseSeed(null);
 
     let res: Response;
     try {
@@ -134,6 +140,8 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           persistActive(line.sessionId);
         } else if (line.type === "status") {
           setFeed((f) => [...f, line.phase]);
+        } else if (line.type === "seed") {
+          setSurpriseSeed({ name: line.name, artist: line.artist });
         } else if (line.type === "show") {
           sawTerminal = true;
           clearActive();
@@ -175,23 +183,46 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     clearActive();
   }
 
+  async function requireUserToken(): Promise<string | null> {
+    if (!connected) return null;
+    try {
+      return await getAccessToken();
+    } catch {
+      return null;
+    }
+  }
+
+  async function probeLibraryScope(
+    userToken: string,
+    context = "this option",
+  ): Promise<boolean> {
+    try {
+      const probe = await fetch(
+        "https://api.spotify.com/v1/me/tracks?limit=1",
+        { headers: { authorization: `Bearer ${userToken}` } },
+      );
+      if (probe.status === 403) {
+        setError(`Reconnect Spotify to grant library access for ${context}.`);
+        setNeedsReconnect(true);
+        setStatus("error");
+        return false;
+      }
+    } catch {
+      // Network hiccup — fall through.
+    }
+    return true;
+  }
+
   async function generate() {
     if (brief.trim() === "" || status === "loading") return;
     setStatus("loading");
     setError(null);
     setNeedsReconnect(false);
     setFeed([]);
+    setSurpriseSeed(null);
     clearActive();
 
-    // A valid Spotify token is required on every build — the route gates on it
-    // (only allowlisted users hold one). Grab it up front; if we can't, prompt
-    // the listener to connect rather than letting the route 401.
-    let userToken: string | null = null;
-    try {
-      userToken = connected ? await getAccessToken() : null;
-    } catch {
-      userToken = null;
-    }
+    const userToken = await requireUserToken();
     if (!userToken) {
       setError("Connect Spotify to build a show.");
       setNeedsReconnect(true);
@@ -199,35 +230,36 @@ export default function ShowBuilder({ onShow, connected }: Props) {
       return;
     }
 
-    // When excluding known music, probe the library scope so a token minted
-    // before user-library-read was added surfaces as a reconnect prompt rather
-    // than silently failing open inside the agent. We no longer fetch the
-    // library here — the agent checks membership on demand via the token, so
-    // this scales to any library size.
     if (excludeKnown) {
-      try {
-        const probe = await fetch(
-          "https://api.spotify.com/v1/me/tracks?limit=1",
-          { headers: { authorization: `Bearer ${userToken}` } },
-        );
-        if (probe.status === 403) {
-          setError("Reconnect Spotify to grant library access for this option.");
-          setNeedsReconnect(true);
-          setStatus("error");
-          return;
-        }
-      } catch {
-        // Network hiccup on the probe — fall through; the agent's check is
-        // fail-open, so at worst nothing is excluded this run.
-      }
+      const ok = await probeLibraryScope(userToken);
+      if (!ok) return;
     }
 
-    // The route forwards `brief` to the agent verbatim as the user message, and
-    // the agent's instructions already honour a track count the brief implies,
-    // so the count rides in as an appended directive — no new request field.
     const briefWithCount = `${brief.trim()}\n\nProgramme exactly ${count} tracks.`;
 
     await runStream({ brief: briefWithCount, excludeKnown }, 0, userToken);
+  }
+
+  async function surpriseMe() {
+    if (status === "loading") return;
+    setStatus("loading");
+    setError(null);
+    setNeedsReconnect(false);
+    setFeed([]);
+    clearActive();
+
+    const userToken = await requireUserToken();
+    if (!userToken) {
+      setError("Connect Spotify to use Surprise me.");
+      setNeedsReconnect(true);
+      setStatus("error");
+      return;
+    }
+
+    const ok = await probeLibraryScope(userToken, "Surprise me");
+    if (!ok) return;
+
+    await runStream({ surpriseMe: true, count }, 0, userToken);
   }
 
   // Resume an in-flight build after a reload or navigation back: if a session
@@ -270,6 +302,10 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   return (
     <section className="flex w-full max-w-xl flex-col gap-4 rounded-card-lg border border-border bg-card p-5">
       <div className="flex flex-col gap-3">
+        <p className="text-sm text-fg-secondary">
+          Give the DJ a brief, or click Surprise me to build a set around a
+          random Liked Song.
+        </p>
         <label htmlFor="brief" className="eyebrow">
           Show brief
         </label>
@@ -310,27 +346,58 @@ export default function ShowBuilder({ onShow, connected }: Props) {
               onChange={(e) => setExcludeKnown(e.target.checked)}
               className="accent-[var(--mint)]"
             />
-            Exclude my Liked Songs &amp; top tracks
+            Exclude My Liked Songs &amp; Top Tracks
           </label>
         )}
 
-        <button
-          onClick={needsReconnect ? () => login() : generate}
-          disabled={
-            !hydrated || status === "loading" || brief.trim() === ""
-          }
-          suppressHydrationWarning
-          className="self-start rounded-card bg-mint px-5 py-2 font-semibold text-on-mint transition-colors hover:bg-mint-hover disabled:opacity-40"
-        >
-          {status === "loading"
-            ? "Building show…"
-            : needsReconnect
-              ? connected
-                ? "Reconnect Spotify"
-                : "Connect Spotify"
-              : "Generate show"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={needsReconnect ? () => login() : generate}
+            disabled={
+              !hydrated || status === "loading" || brief.trim() === ""
+            }
+            suppressHydrationWarning
+            className="rounded-card bg-mint px-5 py-2 font-semibold text-on-mint transition-colors hover:bg-mint-hover disabled:opacity-40"
+          >
+            {status === "loading"
+              ? "Building show…"
+              : needsReconnect
+                ? connected
+                  ? "Reconnect Spotify"
+                  : "Connect Spotify"
+                : "Generate show"}
+          </button>
+          <button
+            onClick={needsReconnect ? () => login() : surpriseMe}
+            disabled={!hydrated || status === "loading" || !connected}
+            suppressHydrationWarning
+            className="rounded-card border border-border bg-bg-alt px-5 py-2 font-medium text-fg transition-colors hover:border-mint-dim disabled:opacity-40"
+          >
+            Surprise me
+          </button>
+        </div>
+
+        <p className="text-xs text-fg-muted">
+          Go{" "}
+          <a
+            href="https://github.com/jacarty/vercel-agentic-dj"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-fg-secondary underline decoration-border underline-offset-2 transition-colors hover:text-mint hover:decoration-mint-dim"
+          >
+            here
+          </a>{" "}
+          to read more about the app or clone your own version.
+        </p>
       </div>
+
+      {surpriseSeed && (
+        <p className="text-sm text-fg-secondary">
+          Seed track:{" "}
+          <strong className="font-semibold text-fg">{surpriseSeed.name}</strong>
+          {surpriseSeed.artist ? ` — ${surpriseSeed.artist}` : ""}
+        </p>
+      )}
 
       {feed.length > 0 && (
         <ul className="flex flex-col gap-1.5 text-sm">

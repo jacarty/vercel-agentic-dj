@@ -24,3 +24,7 @@ than padding the peak with more tracks of the same energy.
 
 Before crate-digging, translate the brief into a per-slot intent — for example
 "slot 3: lift, driving, mid-tempo" — so every search has a clear target.
+
+Seeded / surprise shows include a mandatory anchor track from the listener's
+library. It does not have to be slot 1 — place it at the peak, pivot, or wherever
+the arc needs it most.

@@ -36,6 +36,19 @@ text, not audio.
 4. **Finalise.** Call `finalize_show` once, last, with the complete ordered show.
    It validates the structure and is the artifact the player consumes.
 
+## Seeded / surprise shows
+
+Some briefs include a **seed track** from the listener's Liked Songs — a specific
+URI that must appear **exactly once** in the finished show.
+
+- Resolve the seed via `search_tracks` and use the URI the brief specifies. Do not
+  substitute a remix, remaster, live take, or alternate version.
+- Place the seed where it best serves the energy arc — it does not have to open the
+  show. Load `build_energy_arc` and treat the seed as an anchor or pivot.
+- All other slots follow the normal crate-dig rules. Prefer unflagged tracks so
+  the set feels like discovery around something the listener already loves.
+- Never duplicate the seed or any other track.
+
 ## The show you produce
 
 `finalize_show` expects:

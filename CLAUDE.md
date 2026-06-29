@@ -1,101 +1,118 @@
-# [Project Name] — Claude Code Context
+# Agentic Radio DJ — Project Context
 
 ## Project Overview
 
-<!-- One paragraph: what does this project do? -->
-
-**PRD:** `docs/prd/v1.0-prd.md`
-**Build Guide:** `docs/build-guides/v1.0-build-guide.md`
-**Process:** `docs/process.md` — branch/PR cadence, pre-commit + pre-PR agent gates, trivial-change fast path, phase-boundary rituals. Read this before any feature work.
-
-<!-- If using issue tracking, add details here:
-**Issue Tracking:** [Tool] — [project/board name], [team/key]
--->
+Agentic Radio DJ is a Next.js app where an Eve agent programmes themed Spotify shows from natural-language briefs. Each show is an ordered set of real tracks with short DJ intros (text, not audio). The browser streams the build, persists the result, and plays back via the Spotify Web Playback SDK.
 
 ---
 
 ## Rules
 
-These are non-negotiable. They apply to every session regardless of scope.
+- **Never commit directly to main.** Create a feature or fix branch and open a PR.
+- **Before pushing, verify only intended files are staged.** Run `git status` and `git diff --cached --name-only` before every commit.
+- **Run lint and build locally before opening a PR.** From `dj-app/`: `npm run lint` and `npm run build`.
 
-- **Never commit directly to main.** Always create a feature or fix branch and open a PR. No exceptions.
-- **Before pushing, verify only intended files are staged.** Run `git status` and `git diff --cached --name-only` before every commit. Do not include unrelated config files, lockfile churn, or editor artefacts.
-- **Run lint + tests + build locally before opening a PR.** Do not rely on CI to catch issues. The pre-PR gates in `docs/process.md` exist to shift catches earlier, not replace local validation.
-- **Read `docs/process.md` before any feature work.** It defines the agent cadence, trivial-change fast path, and fold timing. Follow it.
+Project-specific:
 
-<!-- Add project-specific rules below as you discover them. Examples:
-- Do not introduce [library X] — this codebase uses [library Y] for that purpose.
-- Terraform must apply before Amplify builds when env vars change.
-- Always use MCP servers (Linear, GitHub) over manual API calls when available.
--->
+- **App code lives in `dj-app/`.** The Vercel deploy root is `dj-app/`, not the repo root.
+- **Local dev must use `127.0.0.1`, not `localhost`.** PKCE stores the verifier in `localStorage`; the callback must share the same origin (`dj-app/app/page.tsx` redirects `localhost` → `127.0.0.1`).
+- **Never log Spotify user tokens or full briefs.**
+- **Keep `dj-app/lib/show.ts` in sync with `dj-app/agent/tools/finalize_show.ts`.** The player mirrors the agent Zod schema — do not import across the boundary.
+- **Spotify access in Development mode is dashboard-allowlist only** (≤25 users). There is no in-app allowlist; `resolveSpotifyUserId` accepts any valid `/me` response.
 
-<!-- TDD mode (activate per-project):
-When the build guide or user specifies TDD:
-1. Write a failing test that captures the acceptance criteria
-2. Implement minimum code to make it pass
-3. Run the full test suite and iterate until green
-4. Proceed to the next requirement
-Do not skip step 1. The test is the specification. -->
+---
 
-<!-- High-level architecture diagram or description -->
+## Architecture
 
 ```
-[Frontend]
-    → [API Layer]
-    → [Compute]
-    → [Data Store]
+Browser (PKCE + Web Playback SDK)
+  → POST /api/show (x-spotify-user-token, NDJSON stream)
+  → Eve /eve/v1/session (Vercel OIDC internal hop)
+  → agent tools → Spotify Client Credentials
+  → Show JSON → browser (localStorage persistence)
 ```
 
-<!-- Key technology choices -->
-
-- **Frontend:**
-- **Auth:**
-- **API:**
-- **Compute:**
-- **Persistence:**
-- **IaC:**
-- **CI/CD:**
-
-<!-- Environment details -->
-
-<!-- Example:
-**Cloud Account:** 123456789012
-**Region:** eu-west-1
-**GitHub Repo:** user/repo
--->
+- **Frontend:** Next.js 16 App Router, React 19, Tailwind 4
+- **Auth:** Spotify PKCE (browser); Vercel OIDC (Eve internal); user token forwarded on build via `x-spotify-user-token`
+- **API:** `/api/show`, `/api/exclusions` (legacy/unused path), `/eve/v1/*`
+- **Compute:** Vercel Functions + Fluid Compute (`maxDuration=300` on show route)
+- **Agent:** Eve 0.11.6, Claude Haiku 4.5 via Vercel AI Gateway
+- **Persistence:** Browser `localStorage` (shows); dev-only `shows.jsonl` from `finalize_show`
+- **CI/CD:** Vercel Git deploy; no GitHub Actions workflows in this repo
 
 ---
 
 ## Repository Structure
 
 ```
-project/
-├── CLAUDE.md                        # This file
-├── docs/
-│   ├── prd/                         # Product requirements
-│   ├── build-guides/                # Implementation guides
-│   ├── process.md                   # Development process and agent cadence
-│   ├── tech-debt.md                 # Known gaps and drift
-│   └── decisions/                   # Architecture Decision Records
-├── ...                              # Project-specific structure
+vercel-agentic-dj/
+├── .github/                          # PR/issue templates (no workflows)
+├── app_layout.md                     # Directory map and request flow
+├── CLAUDE.md                         # This file
+├── README.md                         # Project README
+└── dj-app/                           # Deployable Next.js + Eve app
+    ├── agent/
+    │   ├── agent.ts                  # Eve model config (anthropic/claude-haiku-4.5)
+    │   ├── instructions.md           # Agent system prompt + output contract
+    │   ├── channels/eve.ts           # localDev + vercelOidc + Spotify token pass-through
+    │   ├── tools/
+    │   │   ├── search_tracks.ts      # Spotify search; flags library matches
+    │   │   └── finalize_show.ts      # Validate + emit Show JSON
+    │   └── skills/
+    │       ├── build_energy_arc.md
+    │       └── write_dj_patter.md
+    ├── app/
+    │   ├── page.tsx                  # Main UI
+    │   ├── callback/page.tsx         # OAuth callback
+    │   └── api/
+    │       ├── show/route.ts         # Build orchestration (NDJSON stream)
+    │       └── exclusions/route.ts   # Exists but not used by current exclusion path
+    ├── components/                   # ShowBuilder, WebPlayer, ShowView, etc.
+    └── lib/                          # Spotify helpers, show types, persistence
 ```
-
-<!-- Document your project's directory structure here.
-     Keep this updated — the doc-generator agent refreshes it at phase boundaries. -->
 
 ---
 
 ## Key Patterns
 
-<!-- Document the important architectural patterns, conventions, and contracts
-     that someone working on the codebase needs to know. Examples:
+### Show wire protocol
 
-- How auth tokens flow through the system
-- How errors are structured and propagated
-- Shared module/helper contracts
-- Naming conventions for files, functions, routes
-- Data model patterns (e.g. DynamoDB single-table design, SQL schema conventions)
--->
+`POST /api/show` streams NDJSON — one JSON object per line:
+
+| Event | Payload | When |
+|-------|---------|------|
+| `session` | `{ sessionId }` | First line — browser can re-attach if stream drops |
+| `status` | `{ phase }` | Build phase updates for the live feed |
+| `seed` | `{ name, artist }` | Surprise-me only — the Liked Song anchor |
+| `show` | `{ show }` | Terminal success — finished Show JSON |
+| `error` | `{ message }` | Terminal failure |
+
+Once streaming starts, HTTP status stays 200; failures after the first byte are in-band `error` lines. Pre-stream auth/input failures use real 4xx codes.
+
+### Build request modes
+
+- `{ brief, excludeKnown?, count? }` — fresh brief (count 4–20, default 9)
+- `{ surpriseMe: true, count, excludeKnown? }` — random Liked Song seed
+- `{ resumeSessionId }` — re-attach to an Eve session (exempt from build rate limit)
+
+### Auth header
+
+Browser sends `x-spotify-user-token` on every build. Route validates via Spotify `/me` and keys WAF rate limits on the Spotify user id (not the rotating access token). When `excludeKnown: true`, the same token is forwarded to Eve session creation for `search_tracks` to flag library matches.
+
+### Exclusion flow
+
+Active path: UI toggle → token forwarded to Eve → `search_tracks` flags Liked Songs / top tracks per candidate. The `/api/exclusions` route and `exclusion-store.ts` exist but are not wired into the current build flow.
+
+### Eve channel
+
+`agent/channels/eve.ts` composes `localDev()` + `vercelOidc()` and lifts `spotifyUserToken` from the session-create header into session auth for tools.
+
+### Agent skills
+
+Loaded on demand via Eve `load_skill`:
+
+- `build_energy_arc` — how to sequence slots into a show
+- `write_dj_patter` — DJ persona / voice guide
 
 ---
 
@@ -103,13 +120,17 @@ project/
 
 | Level | Tool | Scope |
 |-------|------|-------|
-| Unit | | |
-| Integration | | |
-| E2E | | |
+| Unit | — | Not implemented |
+| Integration | — | Not implemented |
+| E2E | — | Not implemented |
 
-<!-- Add run commands:
-Run tests: `npm test` / `pytest` / etc.
--->
+Local validation:
+
+```bash
+cd dj-app
+npm run lint
+npm run build
+```
 
 ---
 
@@ -123,34 +144,33 @@ main                    ← production; protected
 └── fix/<slug>          ← bug fixes
 ```
 
-<!-- Document your branch naming conventions and typical flow -->
-
 ---
 
 ## Deployment
 
-<!-- How does code get from main to production?
-- Infrastructure: terraform apply / CloudFormation / etc.
-- Application: auto-deploy on merge / manual deploy / etc.
-- CI/CD: which workflows run on PR vs merge
--->
+- **Platform:** Vercel, root directory `dj-app`
+- **Eve:** Co-located via `withEve` in `next.config.ts` — routes at `/eve/v1/*`, no separate agent host
+- **Spotify:** Register prod redirect URI; maintain dashboard allowlist in Development mode
+- **WAF:** Rate-limit rule ID `dj-build`, keyed on Spotify user id
+- **AI Gateway:** Budget and rate limits configured in Vercel dashboard; OIDC auth in production (no API key in repo)
 
 ---
 
 ## Common Pitfalls & Constraints
 
-<!-- Document the things that have bitten you or will bite someone new.
-     These are the hard-won lessons — keep them updated.
+- **`localhost` vs `127.0.0.1`** — breaks PKCE callback; always use `127.0.0.1` in dev
+- **WAF rate limits** — do not run locally without `firewallHostForDevelopment`
+- **Scope changes** — adding OAuth scopes requires the user to reconnect Spotify
+- **Stale route comments** — `route.ts` mentions "five allowlisted users"; actual limit is Spotify dashboard User Management (≤25 in Development mode)
+- **Show route timeout** — 120s abort budget; platform `maxDuration` is 300s as safety margin
+- **Premium required** — Web Playback SDK needs Spotify Premium; free accounts can build but not play in-browser
 
-Examples:
-- Service X has a 30s timeout that affects Y
-- Config Z must be set before first deploy
-- Region constraint on service W
-- Item size limits on data store
--->
+### Planned (not implemented)
+
+Lane 2 hardening in `temp.md`: brief classifier, `dj-classify` WAF rule, guest build path. Do not assume these exist in code.
 
 ---
 
 ## Updating this document
 
-This file is maintained by the **doc-generator** agent at phase boundaries and should reflect the current state of the codebase. If you notice drift between this document and reality, fix it — stale context is worse than no context.
+Keep this file aligned with the codebase. Stale context is worse than no context.

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "@/lib/spotify-auth";
 import type { Show } from "@/lib/show";
+import LikeTrackButton from "@/components/LikeTrackButton";
 
 type Props = {
   show: Show | null;
@@ -390,6 +391,47 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
     refreshSoon();
   }
 
+  function showTrackUris(): string[] {
+    if (!show) return [];
+    return [...show.slots]
+      .sort((a, b) => a.position - b.position)
+      .map((s) => s.trackUri);
+  }
+
+  async function skipTrack(delta: -1 | 1) {
+    if (!playback) return;
+    const token = await getAccessToken();
+    if (!token) return;
+
+    const uris = showTrackUris();
+    const idx = uris.indexOf(playback.uri);
+
+    if (uris.length > 0 && idx !== -1) {
+      const nextIdx = idx + delta;
+      if (nextIdx < 0 || nextIdx >= uris.length) return;
+      const res = await fetch(`${API}/me/player/play${targetQuery()}`, {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ uris, offset: { position: nextIdx } }),
+      });
+      if (!res.ok) {
+        const detail = (await res.text()).slice(0, 120);
+        setStatus(`Skip failed (${res.status})${detail ? `: ${detail}` : ""}`);
+        return;
+      }
+    } else {
+      const endpoint = delta === 1 ? "next" : "previous";
+      await fetch(`${API}/me/player/${endpoint}${targetQuery()}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      });
+    }
+    refreshSoon();
+  }
+
   // Real-id devices come from the /devices list. If the active device has a
   // real id the list happens to omit, fold it back in. A null-id active device
   // gets the sentinel option instead (rendered separately below).
@@ -412,6 +454,16 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
   );
   const restrictedActiveSelected =
     selectedDeviceId === ACTIVE_TARGET && playback?.deviceRestricted;
+
+  const showUris = showTrackUris();
+  const showIndex =
+    playback && showUris.length > 0 ? showUris.indexOf(playback.uri) : -1;
+  const inShow = showIndex !== -1;
+  const canGoBack = !!playback && !!targetDeviceId && (inShow ? showIndex > 0 : true);
+  const canGoForward =
+    !!playback &&
+    !!targetDeviceId &&
+    (inShow ? showIndex < showUris.length - 1 : true);
 
   return (
     <div className="flex w-full max-w-xl flex-col items-center gap-3 rounded-card-lg border border-border bg-card p-5">
@@ -450,7 +502,15 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
         </select>
       </label>
 
-      <div className="flex gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <button
+          onClick={() => skipTrack(-1)}
+          disabled={!canGoBack}
+          aria-label="Previous track"
+          className="rounded-card border border-border bg-bg-alt px-4 py-2 font-medium text-fg transition-colors hover:border-mint-dim disabled:opacity-40"
+        >
+          Back
+        </button>
         <button
           onClick={playShow}
           disabled={!targetDeviceId || !show}
@@ -465,6 +525,14 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
         >
           {playback?.isPlaying ? "Pause" : "Resume"}
         </button>
+        <button
+          onClick={() => skipTrack(1)}
+          disabled={!canGoForward}
+          aria-label="Next track"
+          className="rounded-card border border-border bg-bg-alt px-4 py-2 font-medium text-fg transition-colors hover:border-mint-dim disabled:opacity-40"
+        >
+          Forward
+        </button>
       </div>
 
       {restrictedActiveSelected && (
@@ -477,14 +545,17 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
       )}
 
       {playback && (
-        <p className="text-sm text-fg">
-          <span className="text-fg-muted">Now playing:</span>{" "}
-          <strong className="font-semibold">{playback.trackName}</strong>
-          {playback.artist ? ` — ${playback.artist}` : ""}
-          {playback.deviceName ? (
-            <span className="text-fg-muted"> on {playback.deviceName}</span>
-          ) : null}
-        </p>
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-sm text-fg">
+            <span className="text-fg-muted">Now playing:</span>{" "}
+            <strong className="font-semibold">{playback.trackName}</strong>
+            {playback.artist ? ` — ${playback.artist}` : ""}
+            {playback.deviceName ? (
+              <span className="text-fg-muted"> on {playback.deviceName}</span>
+            ) : null}
+          </p>
+          <LikeTrackButton uri={playback.uri} />
+        </div>
       )}
 
       {playback && (

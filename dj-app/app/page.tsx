@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { login, logout, getAccessToken } from "@/lib/spotify-auth";
+import {
+  clearPersistedShow,
+  loadPersistedShow,
+  persistShow,
+} from "@/lib/show-persistence";
 import WebPlayer from "@/components/WebPlayer";
 import ShowBuilder from "@/components/ShowBuilder";
 import ShowView from "@/components/ShowView";
@@ -21,6 +26,19 @@ export default function Home() {
   // (which drives playback) and ShowView (which renders + highlights) see them.
   const [show, setShow] = useState<Show | null>(null);
   const [nowPlayingUri, setNowPlayingUri] = useState<string | null>(null);
+  // Client-only gate: restore persisted show after hydration so SSR and first
+  // paint stay aligned.
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const restored = loadPersistedShow();
+    if (restored) setShow(restored);
+  }, [hydrated]);
 
   useEffect(() => {
     // Keep the whole flow on 127.0.0.1 so the PKCE verifier in localStorage
@@ -52,6 +70,7 @@ export default function Home() {
   function handleShow(next: Show) {
     setShow(next);
     setNowPlayingUri(null);
+    persistShow(next);
   }
 
   return (
@@ -84,6 +103,7 @@ export default function Home() {
           <WebPlayer show={show} onNowPlaying={setNowPlayingUri} />
           <button
             onClick={() => {
+              clearPersistedShow();
               logout();
               location.reload();
             }}

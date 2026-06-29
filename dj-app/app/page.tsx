@@ -113,26 +113,48 @@ export default function Home() {
           </button>
         </div>
       ) : (
-        <button
-          onClick={() => login()}
-          className="rounded-card bg-mint px-5 py-2 font-semibold text-on-mint transition-colors hover:bg-mint-hover"
-        >
-          Connect Spotify
-        </button>
+        <div className="flex flex-col items-center gap-3">
+          <button
+            onClick={() => login()}
+            className="rounded-card bg-mint px-5 py-2 font-semibold text-on-mint transition-colors hover:bg-mint-hover"
+          >
+            Connect Spotify
+          </button>
+          <p className="max-w-sm text-center text-xs text-fg-muted">
+            Optional — connect to play in-browser, save as a playlist, and use
+            Surprise me or Exclude.
+          </p>
+          {!profile && show && (
+            <div className="mt-2 flex w-full flex-col items-center gap-2 rounded-card-lg border border-border bg-card p-4 text-center">
+              <p className="text-sm text-fg-secondary">
+                Connect Spotify to play this show in your browser.
+              </p>
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Generate requires Spotify (route gates on token); play needs Premium. */}
       <ShowBuilder onShow={handleShow} connected={!loading && !!profile} />
 
       {show && (
         <>
-          {/* Saving acts on the user's account, so it needs a connection. The
-              key resets the button to idle whenever a new show is generated. */}
-          {profile && (
+          {profile ? (
             <SavePlaylistButton
               key={show.slots.map((s) => s.trackUri).join("|")}
               show={show}
             />
+          ) : (
+            <div className="flex w-full flex-col items-center gap-2 rounded-card-lg border border-border bg-card p-4 text-center">
+              <p className="text-sm text-fg-secondary">
+                Connect Spotify to save this show as a playlist.
+              </p>
+              <button
+                onClick={() => login()}
+                className="rounded-card border border-border bg-bg-alt px-4 py-2 text-sm font-medium text-fg transition-colors hover:border-mint-dim"
+              >
+                Connect Spotify
+              </button>
+            </div>
           )}
           <ShowView show={show} activeUri={nowPlayingUri} />
         </>

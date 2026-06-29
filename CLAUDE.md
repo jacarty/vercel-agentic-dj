@@ -25,8 +25,9 @@ Project-specific:
 ## Architecture
 
 ```
-Browser (PKCE + Web Playback SDK)
-  → POST /api/show (x-spotify-user-token, NDJSON stream)
+Browser (PKCE + Web Playback SDK, or guest with no token)
+  → POST /api/show (optional x-spotify-user-token, NDJSON stream)
+  → brief classifier (fresh briefs only, fail-closed)
   → Eve /eve/v1/session (Vercel OIDC internal hop)
   → agent tools → Spotify Client Credentials
   → Show JSON → browser (localStorage persistence)
@@ -91,9 +92,19 @@ Once streaming starts, HTTP status stays 200; failures after the first byte are 
 
 ### Build request modes
 
-- `{ brief, excludeKnown?, count? }` — fresh brief (count 4–20, default 9)
-- `{ surpriseMe: true, count, excludeKnown? }` — random Liked Song seed
-- `{ resumeSessionId }` — re-attach to an Eve session (exempt from build rate limit)
+- `{ brief, excludeKnown?, count? }` — fresh brief (count 4–20, default 9). **Guests** may use this without a token; `excludeKnown` requires connect.
+- `{ surpriseMe: true, count, excludeKnown? }` — random Liked Song seed (**connect required**)
+- `{ resumeSessionId }` — re-attach to an Eve session (**connect required**; guests cannot resume)
+
+### Brief classifier
+
+Fresh briefs run through `lib/brief-classifier.ts` (Haiku via AI Gateway) before Eve. Fail closed on error. Rejects with **422**. Gateway user: `spotify:{id}` or `guest:{ipHash}`.
+
+### Rate limits
+
+- Connected fresh/surprise: WAF id `dj-build`, key = Spotify user id
+- Guest fresh: WAF id `dj-build-guest`, key = client IP
+- Resumes: exempt
 
 ### Auth header
 
@@ -167,7 +178,7 @@ main                    ← production; protected
 
 ### Planned (not implemented)
 
-Lane 2 hardening in `temp.md`: brief classifier, `dj-classify` WAF rule, guest build path. Do not assume these exist in code.
+Lane 2 hardening in `temp.md`: guest resume, `dj-classify` WAF (optional — spend cap + IP limit suffice). Guest fresh builds and brief classifier are **implemented**.
 
 ---
 

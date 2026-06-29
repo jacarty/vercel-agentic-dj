@@ -72,8 +72,10 @@ flowchart TB
 
   UI -->|login| PKCE
   PKCE --> Spotify
-  UI -->|"POST brief + x-spotify-user-token"| ShowRoute
-  ShowRoute -->|WAF dj-build| ShowRoute
+  UI -->|"POST brief optional token"| ShowRoute
+  ShowRoute --> Classify[brief classifier]
+  Classify --> ShowRoute
+  ShowRoute -->|"WAF dj-build or dj-build-guest"| ShowRoute
   ShowRoute -->|OIDC or loopback| Eve
   Eve --> Agent
   Agent -->|search_tracks Client Credentials| Spotify

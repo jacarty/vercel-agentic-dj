@@ -18,6 +18,7 @@ next-env.d.ts
 /.vercel
 last-show.json
 shows.jsonl
+rejected.jsonl
 
 # env & secrets
 .env*

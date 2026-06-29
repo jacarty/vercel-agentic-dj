@@ -1,11 +1,17 @@
 import type { Show } from "@/lib/show";
 import {
+  classifyBrief,
+} from "@/lib/brief-classifier";
+import { CLASSIFIER_REJECT_MESSAGE } from "@/lib/show-messages";
+import { logBuildEvent } from "@/lib/build-log";
+import {
   EmptyLibraryError,
   LibraryScopeError,
   pickRandomLikedTrack,
 } from "@/lib/spotify-library";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { checkRateLimit } from "@vercel/firewall";
+import { createHash } from "node:crypto";
 
 // Runs server-side. eve is mounted in this same Next.js app via withEve, so the
 // agent is reachable on this deployment's own origin — no separate agent host,
@@ -17,30 +23,44 @@ export const runtime = "nodejs";
 
 // The build holds this function open for the whole stream walk (TIMEOUT_MS
 // below). The platform default can be shorter than that, so pin a ceiling that
-// covers the budget with headroom. 300s is the Hobby maximum with Fluid Compute
-// (Pro/Enterprise allow up to 800); the route's own 120s abort fires long
-// before this, so this is just the platform safety margin.
+// covers the budget with headroom. 300s is the Hobby maximum with Fluid Compute;
+// the route's own abort scales with track count (see buildTimeoutMs) and fires
+// before this platform margin.
 export const maxDuration = 300;
 
-// Header carrying the listener's Spotify user token. It's required on every
-// build — the gate verifies it against Spotify's /me, and only the five
-// allowlisted users can hold a valid one — and, when the listener opted into
-// excluding their Liked Songs & top tracks, it's also forwarded to eve's
-// create-session call, where the channel's auth walk lifts it into the session
-// auth for search_tracks to read. Never logged.
+// Header carrying the listener's Spotify user token when connected. Required
+// for surprise, resume, and exclude-known builds. Optional for a fresh guest
+// brief — guests can generate a show without OAuth. When the listener opted
+// into excluding their Liked Songs & top tracks, the token is forwarded to
+// eve's create-session call. Never logged.
 const USER_TOKEN_HEADER = "x-spotify-user-token";
 
 const SPOTIFY_ME_URL = "https://api.spotify.com/v1/me";
 
-// The Rate limit ID of the Vercel WAF rule that caps fresh builds per user.
-// Must match the "Rate limit ID" of the @vercel/firewall rule created in the
-// dashboard (Firewall → Configure → New Rule). The window and request limit
-// live on that rule, so the policy is tunable without a redeploy.
+// Rate limit IDs — must match Vercel Firewall rule names in the dashboard.
 const RATE_LIMIT_ID = "dj-build";
+const GUEST_RATE_LIMIT_ID = "dj-build-guest";
 
-// A show is several model steps plus a Spotify search per track, so give the
-// agent room. This budget covers the POST and the whole stream read.
-const TIMEOUT_MS = 120_000;
+const OFF_TOPIC_STREAM_MESSAGE =
+  "This app only builds themed Spotify shows. Describe a mood, genre, occasion, or vibe.";
+
+// Per-build abort budget — scales with track count (each slot is a search + LLM
+// step). Platform maxDuration is 300s; stay under that with headroom.
+const TIMEOUT_BASE_MS = 45_000;
+const TIMEOUT_PER_TRACK_MS = 11_000;
+const TIMEOUT_MAX_MS = 280_000;
+
+function buildTimeoutMs(trackCount: number): number {
+  return Math.min(
+    TIMEOUT_MAX_MS,
+    TIMEOUT_BASE_MS + trackCount * TIMEOUT_PER_TRACK_MS,
+  );
+}
+
+function trackCountForMode(mode: BuildMode): number {
+  if (mode.kind === "fresh" || mode.kind === "surprise") return mode.count;
+  return 9;
+}
 
 const MIN_TRACK_COUNT = 4;
 const MAX_TRACK_COUNT = 20;
@@ -81,12 +101,9 @@ function selfOrigin(req: Request): string {
   return new URL(req.url).origin;
 }
 
-// Gate the build, and resolve the caller's stable Spotify user id in the same
-// /me call. Only the five dashboard-allowlisted users can hold a valid token,
-// so a returned id means an allowed caller; null means reject. The id (not the
-// rotating access token) is what we key the rate limit on. The eve routes
-// themselves are separately locked to this server's Vercel OIDC identity.
-// Fail-closed: any error resolves to null (not allowed).
+// Resolve the caller's stable Spotify user id via /me. In Development mode
+// only dashboard-allowlisted users can OAuth; there is no in-app allowlist.
+// Fail-closed: any error resolves to null.
 async function resolveSpotifyUserId(token: string): Promise<string | null> {
   try {
     const res = await fetch(SPOTIFY_ME_URL, {
@@ -100,10 +117,48 @@ async function resolveSpotifyUserId(token: string): Promise<string | null> {
   }
 }
 
+type Caller =
+  | { actor: "guest"; gatewayUser: string; rateLimitKey: string }
+  | {
+      actor: "spotify";
+      userId: string;
+      userToken: string;
+      gatewayUser: string;
+    };
+
+function clientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return req.headers.get("x-real-ip") ?? "unknown";
+}
+
+function hashIp(ip: string): string {
+  return createHash("sha256").update(ip).digest("hex").slice(0, 16);
+}
+
+async function isRateLimited(
+  req: Request,
+  rateLimitId: string,
+  rateLimitKey: string,
+): Promise<boolean> {
+  try {
+    const { rateLimited } = await checkRateLimit(rateLimitId, {
+      request: req,
+      rateLimitKey,
+    });
+    return rateLimited;
+  } catch {
+    return false;
+  }
+}
+
 // Three ways to drive this route: a brief, a surprise-me seed from Liked Songs,
 // or re-attach to an existing session whose stream the browser dropped.
 type BuildMode =
-  | { kind: "fresh"; brief: string; excludeKnown: boolean }
+  | { kind: "fresh"; brief: string; excludeKnown: boolean; count: number }
   | { kind: "surprise"; count: number; excludeKnown: boolean }
   | { kind: "resume"; sessionId: string };
 
@@ -156,10 +211,12 @@ export async function POST(req: Request) {
       }
       mode = { kind: "surprise", count, excludeKnown: body.excludeKnown === true };
     } else if (typeof body.brief === "string" && body.brief.trim() !== "") {
+      const count = parseTrackCount(body.count) ?? 9;
       mode = {
         kind: "fresh",
         brief: body.brief.trim(),
         excludeKnown: body.excludeKnown === true,
+        count,
       };
     } else {
       return Response.json(
@@ -171,39 +228,103 @@ export async function POST(req: Request) {
     return Response.json({ error: "Body must be JSON." }, { status: 400 });
   }
 
-  // Gate: a valid Spotify user token is required to build or resume, and only
-  // allowlisted users can hold one. The same /me call yields the stable user id
-  // we key the rate limit on. Pre-stream, so these use real status codes.
+  // Auth: connected users send a Spotify token; guests may build a fresh brief
+  // without one. Surprise, resume, and exclude-known require connect.
   const userToken = req.headers.get(USER_TOKEN_HEADER);
-  if (!userToken) {
-    return Response.json(
-      { error: "Connect Spotify to build a show." },
-      { status: 401 },
-    );
-  }
-  const userId = await resolveSpotifyUserId(userToken);
-  if (!userId) {
-    return Response.json(
-      { error: "Your Spotify session has expired — reconnect and try again." },
-      { status: 401 },
-    );
+  let caller: Caller;
+
+  if (mode.kind === "surprise" || mode.kind === "resume") {
+    if (!userToken) {
+      if (mode.kind === "resume") {
+        // Guest stream re-attach — session id is an unguessable Eve id.
+        const ip = clientIp(req);
+        caller = {
+          actor: "guest",
+          gatewayUser: `guest:${hashIp(ip)}`,
+          rateLimitKey: ip,
+        };
+      } else {
+        return Response.json(
+          { error: "Connect Spotify for this option." },
+          { status: 401 },
+        );
+      }
+    } else {
+      const userId = await resolveSpotifyUserId(userToken);
+      if (!userId) {
+        return Response.json(
+          {
+            error:
+              "Your Spotify session has expired — reconnect and try again.",
+          },
+          { status: 401 },
+        );
+      }
+      caller = {
+        actor: "spotify",
+        userId,
+        userToken,
+        gatewayUser: `spotify:${userId}`,
+      };
+    }
+  } else if (userToken) {
+    const userId = await resolveSpotifyUserId(userToken);
+    if (!userId) {
+      return Response.json(
+        { error: "Your Spotify session has expired — reconnect and try again." },
+        { status: 401 },
+      );
+    }
+    caller = {
+      actor: "spotify",
+      userId,
+      userToken,
+      gatewayUser: `spotify:${userId}`,
+    };
+  } else {
+    if (mode.excludeKnown) {
+      return Response.json(
+        { error: "Connect Spotify to exclude tracks from your library." },
+        { status: 401 },
+      );
+    }
+    const ip = clientIp(req);
+    caller = {
+      actor: "guest",
+      gatewayUser: `guest:${hashIp(ip)}`,
+      rateLimitKey: ip,
+    };
   }
 
-  // Rate-limit fresh builds per user via the Vercel WAF rule (the window/limit
-  // live on the dashboard rule named by RATE_LIMIT_ID). Resumes are never
-  // charged — they re-attach to an already-counted build. Fail open: a firewall
-  // hiccup shouldn't block a legitimate build for one of five trusted users.
-  if (mode.kind === "fresh" || mode.kind === "surprise") {
-    let rateLimited = false;
-    try {
-      ({ rateLimited } = await checkRateLimit(RATE_LIMIT_ID, {
-        request: req,
-        rateLimitKey: userId,
-      }));
-    } catch {
-      rateLimited = false;
+  // Classify fresh briefs before the expensive Eve path.
+  if (mode.kind === "fresh") {
+    const verdict = await classifyBrief(mode.brief, caller.gatewayUser);
+    if (verdict === "reject") {
+      logBuildEvent({
+        event: "build_rejected",
+        outcome: "classifier_off_topic",
+        actor: caller.actor,
+        userId: caller.actor === "spotify" ? caller.userId : undefined,
+        brief: mode.brief,
+      });
+      return Response.json({ error: CLASSIFIER_REJECT_MESSAGE }, { status: 422 });
     }
-    if (rateLimited) {
+  }
+
+  // Rate-limit fresh builds. Resumes are never charged.
+  if (mode.kind === "fresh" || mode.kind === "surprise") {
+    const rateLimitKey =
+      caller.actor === "guest" ? caller.rateLimitKey : caller.userId;
+    const rateLimitId =
+      caller.actor === "guest" ? GUEST_RATE_LIMIT_ID : RATE_LIMIT_ID;
+    if (await isRateLimited(req, rateLimitId, rateLimitKey)) {
+      logBuildEvent({
+        event: "build_rejected",
+        outcome: "rate_limit",
+        actor: caller.actor,
+        userId: caller.actor === "spotify" ? caller.userId : undefined,
+        brief: mode.kind === "fresh" ? mode.brief : undefined,
+      });
       return Response.json(
         {
           error:
@@ -213,6 +334,20 @@ export async function POST(req: Request) {
       );
     }
   }
+
+  const spotifyTokenForHop =
+    caller.actor === "spotify" &&
+    mode.kind !== "resume" &&
+    (mode.kind === "fresh" || mode.kind === "surprise") &&
+    mode.excludeKnown
+      ? caller.userToken
+      : null;
+
+  const buildContext = {
+    actor: caller.actor,
+    userId: caller.actor === "spotify" ? caller.userId : undefined,
+    brief: mode.kind === "fresh" ? mode.brief : undefined,
+  };
 
   // Where this route reaches the mounted eve runtime — same origin as the
   // incoming request, so it follows the deployment wherever it runs.
@@ -226,7 +361,8 @@ export async function POST(req: Request) {
 
   const encoder = new TextEncoder();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeoutMs = buildTimeoutMs(trackCountForMode(mode));
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   const stream = new ReadableStream<Uint8Array>({
     async start(ctrl) {
@@ -234,35 +370,49 @@ export async function POST(req: Request) {
         ctrl.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
       try {
         if (mode.kind === "resume") {
-          await runResume(mode.sessionId, oidcToken, agentBase, controller.signal, emit);
+          await runResume(
+            mode.sessionId,
+            oidcToken,
+            agentBase,
+            controller.signal,
+            emit,
+            buildContext,
+          );
         } else if (mode.kind === "surprise") {
+          if (caller.actor !== "spotify") {
+            throw new Error("Connect Spotify for Surprise me.");
+          }
           emit({ type: "status", phase: "Picking a seed from your library…" });
-          const seed = await pickRandomLikedTrack(userToken);
+          const seed = await pickRandomLikedTrack(caller.userToken);
           emit({ type: "seed", name: seed.name, artist: seed.artist });
           const brief = surpriseBrief(seed, mode.count);
           await runBuild(
             brief,
-            { oidcToken, spotifyToken: mode.excludeKnown ? userToken : null },
+            { oidcToken, spotifyToken: spotifyTokenForHop },
             agentBase,
             controller.signal,
             emit,
+            buildContext,
           );
         } else {
-          // Forward the Spotify token to eve only when the listener opted into
-          // exclusion; the gate above used it regardless.
-          const spotifyToken = mode.excludeKnown ? userToken : null;
           await runBuild(
             mode.brief,
-            { oidcToken, spotifyToken },
+            { oidcToken, spotifyToken: spotifyTokenForHop },
             agentBase,
             controller.signal,
             emit,
+            buildContext,
           );
         }
       } catch (err) {
         let message: string;
+        let outcome: "no_tools" | "no_finalize" | "stream_error" = "stream_error";
         if (controller.signal.aborted) {
-          message = "The build timed out before the show was ready.";
+          const n = trackCountForMode(mode);
+          message =
+            n > 12
+              ? `The build timed out before the show was ready — try fewer tracks (you asked for ${n}).`
+              : "The build timed out before the show was ready — try again.";
         } else if (err instanceof LibraryScopeError) {
           message =
             "Reconnect Spotify to grant library access for Surprise me.";
@@ -270,9 +420,18 @@ export async function POST(req: Request) {
           message = err.message;
         } else if (err instanceof Error) {
           message = err.message;
+          if (message === OFF_TOPIC_STREAM_MESSAGE) outcome = "no_tools";
+          else if (message.includes("couldn't finalise")) outcome = "no_finalize";
         } else {
           message = String(err);
         }
+        logBuildEvent({
+          event: "build_failed",
+          outcome,
+          actor: buildContext.actor,
+          userId: buildContext.userId,
+          brief: buildContext.brief,
+        });
         emit({ type: "error", message });
       } finally {
         clearTimeout(timeout);
@@ -300,6 +459,18 @@ export async function POST(req: Request) {
 // exclusion is on (lifted into session auth for search_tracks).
 type HopAuth = { oidcToken: string | null; spotifyToken: string | null };
 
+type BuildContext = {
+  actor: "guest" | "spotify";
+  userId?: string;
+  brief?: string;
+};
+
+const TRACKED_TOOLS = new Set([
+  "search_tracks",
+  "load_skill",
+  "finalize_show",
+]);
+
 // OIDC bearer for the internal hop, applied to every eve call. Omitted in local
 // dev, where eve admits the loopback call via localDev().
 function oidcHeaders(oidcToken: string | null): Record<string, string> {
@@ -312,6 +483,7 @@ async function runBuild(
   agentBase: string,
   signal: AbortSignal,
   emit: (line: WireLine) => void,
+  ctx: BuildContext,
 ): Promise<void> {
   // 1. Start a durable session with the brief as the user message. When the
   //    listener opted in, the Spotify user token rides as a header; the eve
@@ -345,7 +517,16 @@ async function runBuild(
     oidcHeaders(auth.oidcToken),
     signal,
     emit,
+    ctx,
   );
+
+  logBuildEvent({
+    event: "build_succeeded",
+    outcome: "success",
+    actor: ctx.actor,
+    userId: ctx.userId,
+    brief: ctx.brief,
+  });
 }
 
 async function runResume(
@@ -354,6 +535,7 @@ async function runResume(
   agentBase: string,
   signal: AbortSignal,
   emit: (line: WireLine) => void,
+  ctx: BuildContext,
 ): Promise<void> {
   // Echo the id back so the browser confirms which session it re-attached to.
   emit({ type: "session", sessionId });
@@ -368,6 +550,7 @@ async function runResume(
     oidcHeaders(oidcToken),
     signal,
     emit,
+    ctx,
   );
 }
 
@@ -380,6 +563,7 @@ async function attachAndWalk(
   authHeaders: Record<string, string>,
   signal: AbortSignal,
   emit: (line: WireLine) => void,
+  ctx: BuildContext,
 ): Promise<void> {
   const streamRes = await fetch(streamUrl, {
     headers: { accept: "application/x-ndjson", ...authHeaders },
@@ -402,12 +586,20 @@ async function attachAndWalk(
   // ends without a successful finalisation.
   let lastPhase: string | null = null;
   let lastFinalizeError: string | null = null;
+  let toolCalls = 0;
 
   for await (const event of readNdjson(streamRes.body)) {
     const show = showFromEvent(event);
     if (show) {
       emit({ type: "show", show });
       return;
+    }
+
+    if (
+      event.type === "action.result" &&
+      TRACKED_TOOLS.has(event.data?.result?.toolName ?? "")
+    ) {
+      toolCalls++;
     }
 
     if (isFailedFinalize(event)) {
@@ -440,12 +632,35 @@ async function attachAndWalk(
       event.type === "session.waiting" ||
       event.type === "session.completed"
     ) {
+      if (toolCalls === 0) {
+        logBuildEvent({
+          event: "build_failed",
+          outcome: "no_tools",
+          actor: ctx.actor,
+          userId: ctx.userId,
+          brief: ctx.brief,
+          toolCalls: 0,
+        });
+        throw new Error(OFF_TOPIC_STREAM_MESSAGE);
+      }
       throw new Error(
         lastFinalizeError
           ? `The DJ couldn't finalise the show: ${lastFinalizeError}`
           : "The agent finished the turn without finalising a show.",
       );
     }
+  }
+
+  if (toolCalls === 0) {
+    logBuildEvent({
+      event: "build_failed",
+      outcome: "no_tools",
+      actor: ctx.actor,
+      userId: ctx.userId,
+      brief: ctx.brief,
+      toolCalls: 0,
+    });
+    throw new Error(OFF_TOPIC_STREAM_MESSAGE);
   }
 
   throw new Error(

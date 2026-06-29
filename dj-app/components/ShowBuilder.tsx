@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Show } from "@/lib/show";
 import { getAccessToken, login } from "@/lib/spotify-auth";
+import { CLASSIFIER_REJECT_MESSAGE } from "@/lib/show-messages";
 
 type Props = {
   onShow: (show: Show) => void;
-  // Whether a Spotify user is connected. A valid token is required to build at
-  // all (the route gates on it) and to use the exclusion toggle, so the toggle
-  // only appears when there's a token to send.
+  // True when a Spotify user is connected. Guests can still generate a show;
+  // connect-only options prompt login when used without a token.
   connected: boolean;
 };
 
@@ -90,7 +90,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   async function runStream(
     body: Record<string, unknown>,
     attempt: number,
-    userToken: string,
+    userToken: string | null,
   ): Promise<void> {
     // Each attach rebuilds the feed: a resume rewinds the stream to the start,
     // so the replayed phases reconstruct the same list rather than duplicating.
@@ -99,14 +99,15 @@ export default function ShowBuilder({ onShow, connected }: Props) {
 
     let res: Response;
     try {
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+      };
+      if (userToken) {
+        headers["x-spotify-user-token"] = userToken;
+      }
       res = await fetch("/api/show", {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          // Sent on every build and resume: the route gates on it, and (on a
-          // fresh build with exclusion on) forwards it to the agent.
-          "x-spotify-user-token": userToken,
-        },
+        headers,
         body: JSON.stringify(body),
       });
     } catch {
@@ -121,7 +122,11 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (res.status === 401) setNeedsReconnect(true);
-      setError(data.error ?? `Request failed (${res.status}).`);
+      const message =
+        res.status === 422
+          ? CLASSIFIER_REJECT_MESSAGE
+          : (data.error ?? `Request failed (${res.status}).`);
+      setError(message);
       setStatus("error");
       clearActive();
       return;
@@ -168,7 +173,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   // Decide whether to re-attach to the in-flight session or give up.
   async function finishDropped(
     attempt: number,
-    userToken: string,
+    userToken: string | null,
   ): Promise<void> {
     if (sessionIdRef.current && attempt < MAX_RECONNECTS) {
       await sleep(RECONNECT_DELAY_MS);
@@ -215,6 +220,12 @@ export default function ShowBuilder({ onShow, connected }: Props) {
 
   async function generate() {
     if (brief.trim() === "" || status === "loading") return;
+
+    if (excludeKnown && !connected) {
+      login();
+      return;
+    }
+
     setStatus("loading");
     setError(null);
     setNeedsReconnect(false);
@@ -222,26 +233,34 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     setSurpriseSeed(null);
     clearActive();
 
-    const userToken = await requireUserToken();
-    if (!userToken) {
-      setError("Connect Spotify to build a show.");
-      setNeedsReconnect(true);
-      setStatus("error");
-      return;
-    }
-
-    if (excludeKnown) {
-      const ok = await probeLibraryScope(userToken);
-      if (!ok) return;
+    let userToken: string | null = null;
+    if (connected) {
+      userToken = await requireUserToken();
+      if (!userToken) {
+        setError("Connect Spotify to use library features.");
+        setNeedsReconnect(true);
+        setStatus("error");
+        return;
+      }
+      if (excludeKnown) {
+        const ok = await probeLibraryScope(userToken);
+        if (!ok) return;
+      }
     }
 
     const briefWithCount = `${brief.trim()}\n\nProgramme exactly ${count} tracks.`;
 
-    await runStream({ brief: briefWithCount, excludeKnown }, 0, userToken);
+    await runStream({ brief: briefWithCount, count, excludeKnown }, 0, userToken);
   }
 
   async function surpriseMe() {
     if (status === "loading") return;
+
+    if (!connected) {
+      login();
+      return;
+    }
+
     setStatus("loading");
     setError(null);
     setNeedsReconnect(false);
@@ -250,9 +269,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
 
     const userToken = await requireUserToken();
     if (!userToken) {
-      setError("Connect Spotify to use Surprise me.");
-      setNeedsReconnect(true);
-      setStatus("error");
+      login();
       return;
     }
 
@@ -262,12 +279,10 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     await runStream({ surpriseMe: true, count, excludeKnown }, 0, userToken);
   }
 
-  // Resume an in-flight build after a reload or navigation back: if a session
-  // id is still parked in sessionStorage and Spotify is connected, re-attach to
-  // it. Fires at most once (guarded), and only once a token is available.
+  // Resume an in-flight build after a reload or navigation back. Connected users
+  // need a token; guests re-attach with session id only.
   useEffect(() => {
-    if (!hydrated || mountResumedRef.current || !connected || status === "loading")
-      return;
+    if (!hydrated || mountResumedRef.current || status === "loading") return;
     let stored: string | null = null;
     try {
       stored = sessionStorage.getItem(ACTIVE_BUILD_KEY);
@@ -282,20 +297,19 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     setError(null);
     void (async () => {
       let userToken: string | null = null;
-      try {
-        userToken = await getAccessToken();
-      } catch {
-        userToken = null;
-      }
-      if (!userToken) {
-        // Can't resume without a token; leave the marker so a later connect can.
-        setStatus("idle");
-        return;
+      if (connected) {
+        try {
+          userToken = await getAccessToken();
+        } catch {
+          userToken = null;
+        }
+        if (!userToken) {
+          setStatus("idle");
+          return;
+        }
       }
       await runStream({ resumeSessionId: stored }, 0, userToken);
     })();
-    // runStream/getAccessToken are stable for our purposes; we intentionally key
-    // this only off `connected` so it runs when a token first becomes available.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, connected]);
 
@@ -312,6 +326,13 @@ export default function ShowBuilder({ onShow, connected }: Props) {
             — seeded from something you love, with the rest drawn from tracks
             you don&apos;t already know.
           </p>
+          {!connected && (
+            <p className="text-fg-muted">
+              You can generate a show without connecting. Connect Spotify to
+              play in-browser, save as a playlist, use Surprise me, or exclude
+              tracks from your library.
+            </p>
+          )}
         </div>
         <label htmlFor="brief" className="eyebrow">
           Show brief
@@ -320,7 +341,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           id="brief"
           value={brief}
           onChange={(e) => setBrief(e.target.value)}
-          placeholder="e.g. Late-night drive through neon-lit Tokyo — moody synthwave, building energy"
+          placeholder="Mood, genre, era, or occasion — not general questions"
           rows={3}
           className="resize-none rounded-card border border-border bg-bg-alt px-3 py-2 text-sm text-fg outline-none transition-colors placeholder:text-fg-muted focus:border-mint-dim"
         />
@@ -345,17 +366,15 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           </span>
         </div>
 
-        {connected && (
-          <label className="flex items-center gap-2 text-sm text-fg-secondary">
-            <input
-              type="checkbox"
-              checked={excludeKnown}
-              onChange={(e) => setExcludeKnown(e.target.checked)}
-              className="accent-[var(--mint)]"
-            />
-            Exclude My Liked Songs &amp; Top Tracks
-          </label>
-        )}
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+          <input
+            type="checkbox"
+            checked={excludeKnown}
+            onChange={(e) => setExcludeKnown(e.target.checked)}
+            className="accent-[var(--mint)]"
+          />
+          Exclude My Liked Songs &amp; Top Tracks
+        </label>
 
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -376,7 +395,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           </button>
           <button
             onClick={needsReconnect ? () => login() : surpriseMe}
-            disabled={!hydrated || status === "loading" || !connected}
+            disabled={!hydrated || status === "loading"}
             suppressHydrationWarning
             className="rounded-card border border-border bg-bg-alt px-5 py-2 font-medium text-fg transition-colors hover:border-mint-dim disabled:opacity-40"
           >

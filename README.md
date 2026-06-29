@@ -2,12 +2,15 @@
 
 Brief an AI DJ and it programmes a themed radio show — ordered Spotify tracks with short DJ intros — played in your browser via the Web Playback SDK.
 
+I built this as a mini-project to explore **[Eve](https://eve.dev)** and the **[Vercel AI Gateway](https://vercel.com/docs/ai-gateway)** — programming a themed radio show from a brief felt like a fun way to learn both in a single app.
+
 **Repository:** [github.com/jacarty/vercel-agentic-dj](https://github.com/jacarty/vercel-agentic-dj)
 
 The app lives in [`dj-app/`](dj-app/).
 
 ## Features
 
+- **Try without connecting** — generate a themed show (tracklist + DJ intros) from a brief with no Spotify login
 - **Natural-language brief** — describe a mood, genre, era, or occasion; the agent streams build progress (briefing, crate-digging, finalising) over NDJSON
 - **Surprise me** — builds a show anchored on a random track from your Liked Songs
 - **Exclude my library** — when enabled, the agent avoids tracks already in your Liked Songs and top tracks so the set feels like discovery
@@ -83,7 +86,9 @@ The Eve agent is co-located with the Next.js app via `withEve` — one same-orig
 Deploy to [Vercel](https://vercel.com) with the **root directory** set to `dj-app`.
 
 - Eve routes are served at `/eve/v1/*` on the same host as the player
-- Configure a Vercel Firewall rate-limit rule with ID **`dj-build`**, keyed on Spotify user id
+- Configure Vercel Firewall rate-limit rules:
+  - **`dj-build`** — keyed on Spotify user id (connected users)
+  - **`dj-build-guest`** — keyed on client IP (guest builds without Spotify)
 - Set an AI Gateway usage budget in the Vercel dashboard (recommended cost backstop)
 - Register the production Spotify redirect URI before going live
 

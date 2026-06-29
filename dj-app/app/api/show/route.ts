@@ -104,7 +104,7 @@ async function resolveSpotifyUserId(token: string): Promise<string | null> {
 // or re-attach to an existing session whose stream the browser dropped.
 type BuildMode =
   | { kind: "fresh"; brief: string; excludeKnown: boolean }
-  | { kind: "surprise"; count: number }
+  | { kind: "surprise"; count: number; excludeKnown: boolean }
   | { kind: "resume"; sessionId: string };
 
 function parseTrackCount(raw: unknown): number | null {
@@ -154,7 +154,7 @@ export async function POST(req: Request) {
           { status: 400 },
         );
       }
-      mode = { kind: "surprise", count };
+      mode = { kind: "surprise", count, excludeKnown: body.excludeKnown === true };
     } else if (typeof body.brief === "string" && body.brief.trim() !== "") {
       mode = {
         kind: "fresh",
@@ -242,7 +242,7 @@ export async function POST(req: Request) {
           const brief = surpriseBrief(seed, mode.count);
           await runBuild(
             brief,
-            { oidcToken, spotifyToken: userToken },
+            { oidcToken, spotifyToken: mode.excludeKnown ? userToken : null },
             agentBase,
             controller.signal,
             emit,

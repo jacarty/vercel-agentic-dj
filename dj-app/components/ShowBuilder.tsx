@@ -259,7 +259,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     const ok = await probeLibraryScope(userToken, "Surprise me");
     if (!ok) return;
 
-    await runStream({ surpriseMe: true, count }, 0, userToken);
+    await runStream({ surpriseMe: true, count, excludeKnown }, 0, userToken);
   }
 
   // Resume an in-flight build after a reload or navigation back: if a session
@@ -302,10 +302,17 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   return (
     <section className="flex w-full max-w-xl flex-col gap-4 rounded-card-lg border border-border bg-card p-5">
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-fg-secondary">
-          Give the DJ a brief, or click Surprise me to build a set around a
-          random Liked Song.
-        </p>
+        <div className="flex flex-col gap-4 text-sm text-fg-secondary">
+          <p>
+            Give the DJ a brief, or click Surprise me to build a set around a
+            random Liked Song.
+          </p>
+          <p>
+            Combine &quot;Surprise Me&quot; with &quot;Exclude&quot; to find new tunes in the same vein
+            — seeded from something you love, with the rest drawn from tracks
+            you don&apos;t already know.
+          </p>
+        </div>
         <label htmlFor="brief" className="eyebrow">
           Show brief
         </label>

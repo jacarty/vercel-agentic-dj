@@ -8,8 +8,9 @@ const TOKEN_URL = "https://accounts.spotify.com/api/token";
 const CLIENT_ID = process.env.NEXT_PUBLIC_SPOTIFY_CLIENT_ID!;
 
 // Scopes for the Web Playback SDK and playback control, playlist-modify-private
-// for saving a show as a playlist (slice D), and user-library-read +
-// user-top-read for the "exclude what I already know" filter (slice E).
+// for saving a show as a playlist (slice D), user-library-read +
+// user-top-read for the "exclude what I already know" filter (slice E), and
+// user-library-modify for saving the now-playing track to Liked Songs.
 // Adding scopes means existing tokens lack them until the next login: the first
 // call needing a new scope returns 403, which the relevant UI turns into a
 // "reconnect" prompt that re-runs login() with this fuller scope set.
@@ -21,6 +22,7 @@ const SCOPES = [
   "user-read-playback-state",
   "playlist-modify-private",
   "user-library-read",
+  "user-library-modify",
   "user-top-read",
 ].join(" ");
 

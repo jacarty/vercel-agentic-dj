@@ -2,7 +2,7 @@
 //
 // The player is a separate app with its own dependency tree, so this mirrors
 // the agent-side Zod schema rather than importing across the boundary. Keep it
-// in sync with agent/tools/finalize_show.ts.
+// in sync with lib/show-schema.ts and agent/tools/finalize_show.ts.
 
 export type Slot = {
   position: number;

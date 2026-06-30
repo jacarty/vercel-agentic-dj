@@ -131,7 +131,8 @@ Loaded on demand via Eve `load_skill`:
 
 | Level | Tool | Scope |
 |-------|------|-------|
-| Unit | — | Not implemented |
+| Agent evals | `npm run eval` / `eval:smoke` | Show builds — schema, dupes, URIs, refusal, seed, library exclusion, soft LLM judges |
+| Unit | `npm run test` | Brief classifier, exclusion helpers, brief formatters (mocked / pure) |
 | Integration | — | Not implemented |
 | E2E | — | Not implemented |
 
@@ -141,7 +142,12 @@ Local validation:
 cd dj-app
 npm run lint
 npm run build
+npm run test              # unit tests (free)
+npm run eval:smoke        # one agent build (~60s); needs Gateway + Spotify creds
+npm run eval exclude-known surprise-exclude  # user-token paths; needs EVAL_SPOTIFY_REFRESH_TOKEN
 ```
+
+Eval harness lives in `evals/` (17 evals). Suggested local gate: `npm run test` + `eval:smoke` + `eve eval refusal`. Full quality suite on demand with `npm run eval` — no CI workflow required. Needs AI Gateway (agent + judge) and Spotify client credentials. User-token evals need `EVAL_SPOTIFY_REFRESH_TOKEN` (rotated tokens cached in `.eval-spotify-token.json`). URI checks fail closed when `EVAL_REQUIRE_SPOTIFY=1`.
 
 ---
 

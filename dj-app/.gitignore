@@ -23,6 +23,7 @@ rejected.jsonl
 # env & secrets
 .env*
 !.env.example
+.eval-spotify-token.json
 .secrets
 *.pem
 *.key

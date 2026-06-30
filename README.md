@@ -104,8 +104,31 @@ From `dj-app/`:
 | `npm run build` | Production build |
 | `npm run start` | Start production server |
 | `npm run lint` | ESLint |
+| `npm run eval` | Run all Eve evals (boots dev server) |
+| `npm run eval:smoke` | One-build structural smoke eval |
+| `npm run eval:ci` | Full eval suite with `--strict` and JUnit output |
+| `npm run test` | Unit tests (brief classifier; no agent builds) |
 
-There are no automated tests yet — validate with `npm run lint` and `npm run build` before deploying.
+Validate with `npm run lint` and `npm run build` before deploying. Agent evals live under `evals/` — see [Evals](#evals) below.
+
+## Evals
+
+Eve evals score generated shows: schema validity, track count, version-leak detection, artist diversity, Spotify URI resolution, and (soft) LLM-as-judge theme-fit and intro quality. Run locally — no CI workflow is required.
+
+**Requirements:** AI Gateway credentials (agent + judge models) and `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` in `.env.local`. User-token evals (`exclude-known`, `surprise-exclude`) need `EVAL_SPOTIFY_REFRESH_TOKEN` (copy `refreshToken` from browser `localStorage` after login) or `EVAL_SPOTIFY_USER_TOKEN`. Spotify may rotate refresh tokens on each exchange; the runner caches the latest in `.eval-spotify-token.json` (gitignored). Set `EVAL_REQUIRE_SPOTIFY=1` to fail closed when Spotify URI checks cannot run.
+
+```bash
+cd dj-app
+npm run test                # unit tests (classifier, exclusion helpers — free)
+npm run eval:smoke          # one build (~60s) — good before a PR
+npm run eval refusal seed   # cheap refusal + fixed-seed build (no user token)
+npm run eval exclude-known  # fresh brief + library exclusion
+npm run eval surprise-exclude  # surprise-me seed + library exclusion
+npm run eval                # full suite (17 evals)
+npm run eval:ci             # full suite + --strict judges + JUnit (optional)
+```
+
+If `eve eval` does not auto-boot the dev server, run `npm run dev` in another terminal and use `eve eval --url http://127.0.0.1:3000`. Artifacts land in `.eve/evals/<timestamp>/`. Quality rows use soft LLM judges (theme ≥ 0.7, intros ≥ 0.6) — tracked by default, gated only under `--strict`.
 
 ## Licence
 

@@ -1,28 +1,7 @@
 import { defineTool } from "eve/tools";
-import { z } from "zod";
+import { showSchema, type Show } from "../../lib/show-schema";
 
-const slotSchema = z.object({
-  position: z.number().int().min(1),
-  trackUri: z
-    .string()
-    .regex(
-      /^spotify:track:[A-Za-z0-9]+$/,
-      "must be a spotify:track: URI returned by search_tracks",
-    ),
-  trackName: z.string().min(1),
-  artist: z.string().min(1),
-  intro: z.string().min(1),
-});
-
-// The seam between the agent and the player. The player consumes exactly this.
-const showSchema = z.object({
-  title: z.string().min(1),
-  theme: z.string().min(1),
-  persona: z.string().min(1),
-  slots: z.array(slotSchema).min(1),
-});
-
-export type Show = z.infer<typeof showSchema>;
+export type { Show };
 
 export default defineTool({
   description:

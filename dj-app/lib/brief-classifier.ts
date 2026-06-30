@@ -10,13 +10,16 @@ const verdictSchema = z.object({
 
 export type ClassifyResult = "show" | "reject";
 
+type GenerateTextFn = typeof generateText;
+
 /** Cheap pre-flight: is this brief asking for a themed radio show? Fail closed on errors. */
 export async function classifyBrief(
   brief: string,
   gatewayUser: string,
+  generateTextFn: GenerateTextFn = generateText,
 ): Promise<ClassifyResult> {
   try {
-    const result = await generateText({
+    const result = await generateTextFn({
       model: MODEL,
       output: Output.object({ schema: verdictSchema }),
       prompt: `You classify user input for an app that ONLY programmes themed Spotify radio shows from briefs (mood, genre, era, occasion, vibe, artist influence, etc.).

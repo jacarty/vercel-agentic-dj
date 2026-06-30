@@ -1,9 +1,11 @@
 import type { Show } from "@/lib/show";
 import {
   classifyBrief,
+  type ClassifyResult,
 } from "@/lib/brief-classifier";
 import { CLASSIFIER_REJECT_MESSAGE } from "@/lib/show-messages";
 import { logBuildEvent } from "@/lib/build-log";
+import { formatSurpriseBrief } from "@/lib/surprise-brief";
 import {
   EmptyLibraryError,
   LibraryScopeError,
@@ -167,21 +169,6 @@ function parseTrackCount(raw: unknown): number | null {
   const n = Math.round(raw);
   if (n < MIN_TRACK_COUNT || n > MAX_TRACK_COUNT) return null;
   return n;
-}
-
-function surpriseBrief(
-  seed: { uri: string; name: string; artist: string },
-  count: number,
-): string {
-  return (
-    `Surprise-me show seeded from the listener's Liked Songs.\n\n` +
-    `Seed track (must appear exactly once, using this URI): "${seed.name}" by ${seed.artist} (${seed.uri})\n\n` +
-    `Programme exactly ${count} tracks. Place the seed where it best serves the energy ` +
-    `arc — it does not have to open the show. Build a cohesive themed set around it: ` +
-    `same vibe, scene, era, or emotional shape. Slots that are not the seed should ` +
-    `feel like discovery — avoid tracks flagged as already in the listener's library. ` +
-    `Do not substitute remixes/alternate versions of the seed.`
-  );
 }
 
 export async function POST(req: Request) {
@@ -385,7 +372,7 @@ export async function POST(req: Request) {
           emit({ type: "status", phase: "Picking a seed from your library…" });
           const seed = await pickRandomLikedTrack(caller.userToken);
           emit({ type: "seed", name: seed.name, artist: seed.artist });
-          const brief = surpriseBrief(seed, mode.count);
+          const brief = formatSurpriseBrief(seed, mode.count);
           await runBuild(
             brief,
             { oidcToken, spotifyToken: spotifyTokenForHop },

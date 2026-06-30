@@ -10,7 +10,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "eval": "node --env-file-if-exists=.env.local --env-file-if-exists=.env ./node_modules/eve/bin/eve.js eval",
+    "eval:smoke": "node --env-file-if-exists=.env.local --env-file-if-exists=.env ./node_modules/eve/bin/eve.js eval smoke",
+    "eval:ci": "node --env-file-if-exists=.env.local --env-file-if-exists=.env ./node_modules/eve/bin/eve.js eval --strict --junit .eve/junit.xml",
+    "test": "node --experimental-strip-types --test 'lib/**/*.test.ts'"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

@@ -21,6 +21,17 @@ vercel-agentic-dj/
     │   └── skills/                 # Markdown playbooks loaded on demand via load_skill
     │       ├── build_energy_arc.md # how to sequence slots into a show
     │       └── write_dj_patter.md  # DJ persona / voice guide
+    ├── evals/                      # Eve eval harness — `npm run eval` (local; boots dev server)
+    │   ├── evals.config.ts         # judge model, timeout (300s), concurrency
+    │   ├── show.ts                 # extractShow, version leaks, URI check, judge summaries
+    │   ├── smoke.eval.ts           # one cheap structural build
+    │   ├── quality.eval.ts         # dataset-driven — one eval per row in data/briefs.yaml
+    │   ├── refusal.eval.ts         # off-topic → no tools
+    │   ├── seed.eval.ts            # fixed surprise seed (Tycho — Awake), once in show
+    │   ├── exclude-known.eval.ts   # fresh brief + library exclusion (user token)
+    │   ├── surprise-exclude.eval.ts # surprise seed + library exclusion (user token)
+    │   └── data/
+    │       └── briefs.yaml         # quality eval briefs (12 rows)
     ├── app/                        # Next.js App Router
     │   ├── layout.tsx              # fonts, theme toggle, analytics
     │   ├── page.tsx                # main UI — connect, build, play
@@ -37,12 +48,21 @@ vercel-agentic-dj/
     │   ├── LikeTrackButton.tsx     # save/remove now-playing track
     │   └── ThemeToggle.tsx
     ├── lib/
-    │   ├── show.ts                 # Show type — keep in sync with finalize_show.ts
+    │   ├── show-schema.ts          # Zod Show schema — shared by finalize_show + evals
+    │   ├── show.ts                 # Show types for the player (mirrors show-schema.ts)
     │   ├── show-persistence.ts     # localStorage restore for last show
+    │   ├── show-messages.ts        # shared user-facing build messages
+    │   ├── brief-classifier.ts     # Haiku gate for off-topic briefs (/api/show)
+    │   ├── surprise-brief.ts       # surprise-me agent message (route + evals)
     │   ├── spotify-auth.ts         # browser PKCE OAuth + token refresh
     │   ├── spotify-library.ts      # Liked Songs fetch; surprise-me seed picker
     │   ├── spotify-likes.ts        # save/remove Liked Songs
     │   ├── spotify-playlist.ts     # create private playlist from show
+    │   ├── build-log.ts            # dev NDJSON build event log
+    │   ├── load-env-local.ts       # load .env.local for eve eval CLI
+    │   ├── eval-spotify-user-token.ts  # EVAL_SPOTIFY_* refresh + .eval-spotify-token.json cache
+    │   ├── exclude-known-brief.ts  # taste sample + library-exclusion eval brief
+    │   ├── exclusion-eval.ts       # excluded URI helpers (search output → show check)
     │   └── exclusion-store.ts      # legacy; unused by current build flow
     ├── public/
     ├── next.config.ts              # withEve — mounts agent at /eve/v1/*
@@ -109,7 +129,7 @@ Spotify OAuth lives entirely in the browser. The agent never holds a refresh tok
 
 ## Show contract
 
-Defined in `lib/show.ts` (player) and `agent/tools/finalize_show.ts` (agent). Keep both in sync — do not import across the boundary.
+Canonical schema: **`lib/show-schema.ts`** (Zod). The agent imports it in `finalize_show.ts`; the player mirrors types in `lib/show.ts`; evals validate via `evals/show.ts`. Do not import player ↔ agent across the Eve boundary.
 
 ```typescript
 Show = {
@@ -118,9 +138,23 @@ Show = {
 }
 ```
 
+## Eval flow (local)
+
+Eve evals talk to the same `/eve/v1/*` runtime as production builds, but **directly** (`t.send`) rather than through `/api/show`. User-token evals pass `x-spotify-user-token` on session create — same lift as `excludeKnown` on the show route.
+
+| Command | Scope |
+|---------|--------|
+| `npm run test` | Unit tests (classifier, exclusion helpers) — no agent |
+| `npm run eval:smoke` | One structural build |
+| `npm run eval` | Full suite (17 evals: quality ×12, smoke, refusal, seed, exclude-known, surprise-exclude) |
+| `npm run eval exclude-known` | Library exclusion only (needs `EVAL_SPOTIFY_REFRESH_TOKEN`) |
+
+Scripts load `dj-app/.env.local` via `--env-file-if-exists`. Rotated Spotify refresh tokens are cached in **`.eval-spotify-token.json`** (gitignored). Artifacts: `dj-app/.eve/evals/<timestamp>/`.
+
 ## Local dev notes
 
 - Run from `dj-app/`: `npm run dev`
 - Open **http://127.0.0.1:3000** — not `localhost` (PKCE verifier in localStorage)
 - Env vars: see `dj-app/.env.example` and README.md
 - WAF rate limits do not apply locally unless `firewallHostForDevelopment` is configured
+- Before deploy: `npm run lint`, `npm run build`; optional `npm run eval:smoke`

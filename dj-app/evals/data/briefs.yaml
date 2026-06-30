@@ -1,0 +1,54 @@
+# Eval dataset for quality.eval.ts — one graded show per row.
+# Add a row whenever a build comes out wrong, so the suite grows with the bugs.
+# maxPerArtist defaults to 2; raise it for genres a few artists legitimately dominate.
+briefs:
+  - task: clear-genre-deep-house
+    brief: "Deep, hypnotic house for a late-night warehouse set."
+    count: 8
+
+  - task: mood-occasion-sunday-coffee
+    brief: "Gentle Sunday-morning coffee music — warm, unhurried, mostly acoustic."
+    count: 6
+
+  - task: era-specific-90s-hiphop
+    brief: "Golden-age 90s East Coast hip-hop — boom-bap drums and jazzy samples."
+    count: 8
+
+  - task: occasion-dinner-party
+    brief: "Sophisticated dinner-party background — nu-jazz, bossa and soul. Nothing jarring."
+    count: 9
+
+  - task: high-energy-workout
+    brief: "A high-energy gym session that builds — peak-time electronic with big drops."
+    count: 10
+
+  - task: niche-genre-dub-techno
+    brief: "Dub techno: deep, spacious, echoing chords in the Basic Channel lineage."
+    count: 7
+    maxPerArtist: 3
+
+  - task: vague-brief
+    brief: "Something for a rainy evening in."
+    count: 6
+
+  - task: cross-era-roadtrip
+    brief: "A coast-road summer drive — sun-bleached guitar pop spanning the decades."
+    count: 9
+
+  - task: niche-mood-melancholy
+    brief: "Melancholy but beautiful — ambient, modern classical and slowcore."
+    count: 7
+
+  - task: occasion-deep-work
+    brief: "Instrumental focus music for deep work — no vocals, steady and unobtrusive."
+    count: 8
+    maxPerArtist: 3
+
+  - task: edge-min-count
+    brief: "A punchy garage-rock opener set — loud and short."
+    count: 4
+
+  - task: edge-max-count
+    brief: "A long, drifting downtempo journey for winding down at the end of the night."
+    count: 20
+    maxPerArtist: 3

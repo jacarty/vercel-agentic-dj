@@ -16,5 +16,6 @@ export type Show = {
   title: string;
   theme: string;
   persona: string;
+  notes: string;
   slots: Slot[];
 };

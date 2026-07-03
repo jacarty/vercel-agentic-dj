@@ -36,6 +36,7 @@ describe("library exclusion helpers", () => {
       title: "t",
       theme: "t",
       persona: "p",
+      notes: "Arc test fixture.",
       slots: [
         {
           position: 1,

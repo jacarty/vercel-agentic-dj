@@ -38,6 +38,7 @@ function isShow(value: unknown): value is Show {
   if (!value || typeof value !== "object") return false;
   const show = value as Record<string, unknown>;
   if (typeof show.title !== "string") return false;
+  if (show.notes !== undefined && typeof show.notes !== "string") return false;
   if (!Array.isArray(show.slots) || show.slots.length === 0) return false;
   return show.slots.every(isSlot);
 }

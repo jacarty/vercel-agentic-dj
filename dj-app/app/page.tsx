@@ -89,6 +89,12 @@ export default function Home() {
         </p>
       </header>
 
+      <ShowBuilder
+        onShow={handleShow}
+        connected={!loading && !!profile}
+        hasShow={!!show}
+      />
+
       {loading ? (
         <p className="text-fg-muted">Loading…</p>
       ) : profile ? (
@@ -133,8 +139,6 @@ export default function Home() {
           )}
         </div>
       )}
-
-      <ShowBuilder onShow={handleShow} connected={!loading && !!profile} />
 
       {show && (
         <>

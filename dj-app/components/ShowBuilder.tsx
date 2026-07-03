@@ -10,6 +10,9 @@ type Props = {
   // True when a Spotify user is connected. Guests can still generate a show;
   // connect-only options prompt login when used without a token.
   connected: boolean;
+  // When a show is already loaded, the builder starts collapsed so playback
+  // and the tracklist sit closer together.
+  hasShow?: boolean;
 };
 
 // Mirror of the route's wire protocol. Kept inline rather than shared, to keep
@@ -37,7 +40,7 @@ const RECONNECT_DELAY_MS = 800;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export default function ShowBuilder({ onShow, connected }: Props) {
+export default function ShowBuilder({ onShow, connected, hasShow = false }: Props) {
   const [brief, setBrief] = useState("");
   const [count, setCount] = useState(DEFAULT_COUNT);
   const [excludeKnown, setExcludeKnown] = useState(false);
@@ -49,6 +52,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
     name: string;
     artist: string;
   } | null>(null);
+  const [expanded, setExpanded] = useState(!hasShow);
 
   // The session id of the build currently streaming, if any. A ref (not state)
   // because the stream walk reads and writes it without needing a re-render.
@@ -62,6 +66,14 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   useEffect(() => {
     setHydrated(true);
   }, []);
+
+  useEffect(() => {
+    if (hasShow && status !== "loading") setExpanded(false);
+  }, [hasShow, status]);
+
+  useEffect(() => {
+    if (status === "loading") setExpanded(true);
+  }, [status]);
 
   function persistActive(id: string) {
     sessionIdRef.current = id;
@@ -152,6 +164,7 @@ export default function ShowBuilder({ onShow, connected }: Props) {
           clearActive();
           onShow(line.show);
           setStatus("idle");
+          setExpanded(false);
           return;
         } else if (line.type === "error") {
           sawTerminal = true;
@@ -314,7 +327,27 @@ export default function ShowBuilder({ onShow, connected }: Props) {
   }, [hydrated, connected]);
 
   return (
-    <section className="flex w-full max-w-xl flex-col gap-4 rounded-card-lg border border-border bg-card p-5">
+    <details
+      open={expanded}
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+      className="w-full max-w-xl rounded-card-lg border border-border bg-card"
+    >
+      <summary className="cursor-pointer list-none p-5 [&::-webkit-details-marker]:hidden">
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-heading text-sm font-semibold text-fg">
+            Generate a show
+          </span>
+          <span className="text-xs text-fg-muted">
+            {status === "loading"
+              ? "Building…"
+              : expanded
+                ? "Collapse"
+                : "Expand"}
+          </span>
+        </div>
+      </summary>
+
+      <section className="flex flex-col gap-4 border-t border-border px-5 pb-5 pt-4">
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-4 text-sm text-fg-secondary">
           <p>
@@ -448,7 +481,8 @@ export default function ShowBuilder({ onShow, connected }: Props) {
       )}
 
       {error && <p className="text-sm text-red-400">{error}</p>}
-    </section>
+      </section>
+    </details>
   );
 }
 

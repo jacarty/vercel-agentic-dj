@@ -5,12 +5,9 @@ type Props = {
   activeUri: string | null;
 };
 
-// Pure presentation. Playback state lives in WebPlayer; this just receives the
-// current track URI and highlights the matching slot. Rendered whether or not
-// the user is connected, so a show is visible even before playback.
+// Pure presentation. Playback state lives in WebPlayer; this receives the
+// current track URI to highlight the matching slot in the tracklist.
 export default function ShowView({ show, activeUri }: Props) {
-  const active = show.slots.find((s) => s.trackUri === activeUri) ?? null;
-
   return (
     <article className="flex w-full max-w-xl flex-col gap-4">
       <header className="flex flex-col gap-1">
@@ -19,17 +16,13 @@ export default function ShowView({ show, activeUri }: Props) {
         <p className="text-xs italic text-fg-muted">{show.persona}</p>
       </header>
 
-      {active && (
-        <div className="rounded-card border border-mint bg-mint-soft p-3">
-          <p className="font-heading text-[0.7rem] font-semibold uppercase tracking-[0.175em] text-mint-dim">
-            On air
-          </p>
-          <p className="mt-1 text-sm font-medium text-fg">
-            {active.trackName}
-            <span className="font-normal text-fg-muted"> — {active.artist}</span>
-          </p>
-          <p className="mt-1 text-sm text-fg-secondary">{active.intro}</p>
-        </div>
+      {show.notes && (
+        <details className="rounded-card border border-border bg-card p-3">
+          <summary className="cursor-pointer text-sm font-medium text-fg">
+            DJ&apos;s notes
+          </summary>
+          <p className="mt-2 text-sm text-fg-secondary">{show.notes}</p>
+        </details>
       )}
 
       <ol className="flex flex-col gap-3">

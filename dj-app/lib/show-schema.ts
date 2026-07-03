@@ -21,6 +21,7 @@ export const showSchema = z.object({
   title: z.string().min(1),
   theme: z.string().min(1),
   persona: z.string().min(1),
+  notes: z.string().min(1).max(800),
   slots: z.array(slotSchema).min(1),
 });
 

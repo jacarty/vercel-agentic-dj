@@ -28,3 +28,6 @@ Before crate-digging, translate the brief into a per-slot intent — for example
 Seeded / surprise shows include a mandatory anchor track from the listener's
 library. It does not have to be slot 1 — place it at the peak, pivot, or wherever
 the arc needs it most.
+
+When you call `finalize_show`, distil this arc plan into `notes` — producer
+voice, 2–4 sentences on shape, key segues, and seed placement.

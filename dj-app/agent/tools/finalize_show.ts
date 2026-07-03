@@ -45,7 +45,7 @@ export default defineTool({
   toModelOutput(show) {
     return {
       type: "text",
-      value: `Show finalised: "${show.title}" — ${show.slots.length} tracks.`,
+      value: `Show finalised: "${show.title}" — ${show.slots.length} tracks, notes captured.`,
     };
   },
 });

@@ -53,6 +53,10 @@ URI that must appear **exactly once** in the finished show.
 
 `finalize_show` expects:
 - `title`, `theme`, and `persona` (the DJ voice you wrote in).
+- `notes`: 2–4 sentences in **producer voice** — behind-the-board reasoning,
+  not on-air patter. Summarise the arc shape (open → build → peak → close),
+  one or two deliberate segue choices, and where any seed track sits in the
+  arc. Do not recap every track; the intros already do that.
 - `slots`: an ordered list, each with `position`, `trackUri` (from
   `search_tracks`), `trackName`, `artist`, and `intro` (the patter). The player
   surfaces each intro as its track begins, with the opening intro shown before the

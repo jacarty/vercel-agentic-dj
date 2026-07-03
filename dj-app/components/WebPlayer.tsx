@@ -459,6 +459,10 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
   const showIndex =
     playback && showUris.length > 0 ? showUris.indexOf(playback.uri) : -1;
   const inShow = showIndex !== -1;
+  const activeSlot =
+    show && inShow && playback
+      ? (show.slots.find((s) => s.trackUri === playback.uri) ?? null)
+      : null;
   const canGoBack = !!playback && !!targetDeviceId && (inShow ? showIndex > 0 : true);
   const canGoForward =
     !!playback &&
@@ -544,7 +548,23 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
         </p>
       )}
 
-      {playback && (
+      {activeSlot && (
+        <div className="w-full rounded-card border border-mint bg-mint-soft p-3 text-left">
+          <p className="font-heading text-[0.7rem] font-semibold uppercase tracking-[0.175em] text-mint-dim">
+            On air
+          </p>
+          <p className="mt-1 text-sm font-medium text-fg">
+            {activeSlot.trackName}
+            <span className="font-normal text-fg-muted">
+              {" "}
+              — {activeSlot.artist}
+            </span>
+          </p>
+          <p className="mt-1 text-sm text-fg-secondary">{activeSlot.intro}</p>
+        </div>
+      )}
+
+      {playback && !activeSlot && (
         <div className="flex flex-col items-center gap-2">
           <p className="text-sm text-fg">
             <span className="text-fg-muted">Now playing:</span>{" "}
@@ -554,6 +574,15 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
               <span className="text-fg-muted"> on {playback.deviceName}</span>
             ) : null}
           </p>
+          <LikeTrackButton uri={playback.uri} />
+        </div>
+      )}
+
+      {playback && activeSlot && (
+        <div className="flex flex-col items-center gap-2">
+          {playback.deviceName ? (
+            <p className="text-xs text-fg-muted">Playing on {playback.deviceName}</p>
+          ) : null}
           <LikeTrackButton uri={playback.uri} />
         </div>
       )}

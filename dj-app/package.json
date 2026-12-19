@@ -18,25 +18,30 @@
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
-    "@vercel/firewall": "^1.2.1",
-    "@vercel/oidc": "^3.7.1",
+    "@vercel/firewall": "^1.2.6",
+    "@vercel/oidc": "^3.8.10",
     "ai": "7.0.0-beta.178",
     "eve": "^0.11.6",
-    "next": "16.2.9",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
-    "zod": "^4.4.3"
+    "next": "16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/spotify-web-playback-sdk": "^0.1.19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.9",
+    "eslint-config-next": "16.5.2",
     "microsandbox": "^0.5.7",
-    "tailwindcss": "^4",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "$zod"
+    }
   }
 }

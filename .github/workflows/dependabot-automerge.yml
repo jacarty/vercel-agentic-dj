@@ -1,0 +1,32 @@
+# Merges Dependabot PRs once they are safe. Runs daily rather than on PR
+# events, so nothing can merge the moment it appears.
+name: Dependabot auto-merge
+
+on:
+  schedule:
+    - cron: '43 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+  checks: read
+  statuses: read
+  deployments: read
+
+concurrency:
+  group: dependabot-automerge
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/dependabot-automerge.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COOLOFF_DAYS: 3

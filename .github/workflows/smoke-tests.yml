@@ -1,0 +1,38 @@
+# Runs the smoke tests against the live site when the tests themselves change
+# (e.g. a Playwright bump), since such a PR deploys nothing. The auto-merge
+# job requires a passing `smoke` run. The daily check of all live sites runs
+# from jacarty/vercel-jc.
+name: Smoke tests (test changes)
+
+on:
+  pull_request:
+    paths:
+      - '.github/smoke/**'
+      - '.github/sites.json'
+      - '.github/workflows/smoke-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .github/smoke/package-lock.json
+
+      - working-directory: .github/smoke
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - working-directory: .github/smoke
+        run: npx playwright test

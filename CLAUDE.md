@@ -39,7 +39,7 @@ Browser (PKCE + Web Playback SDK, or guest with no token)
 - **Compute:** Vercel Functions + Fluid Compute (`maxDuration=300` on show route)
 - **Agent:** Eve 0.11.6, Claude Haiku 4.5 via Vercel AI Gateway
 - **Persistence:** Browser `localStorage` (shows); dev-only `shows.jsonl` from `finalize_show`
-- **CI/CD:** Vercel Git deploy; no GitHub Actions workflows in this repo
+- **CI/CD:** Vercel Git deploy. GitHub Actions only for patching: Playwright smoke tests on each Vercel deployment and a daily Dependabot auto-merge job (see *Dependency updates* below). Evals and lint are not run in CI.
 
 ---
 
@@ -47,7 +47,7 @@ Browser (PKCE + Web Playback SDK, or guest with no token)
 
 ```
 vercel-agentic-dj/
-├── .github/                          # PR/issue templates (no workflows)
+├── .github/                          # PR/issue templates, Dependabot config, smoke tests + workflows
 ├── app_layout.md                     # Directory map and request flow
 ├── CLAUDE.md                         # This file
 ├── README.md                         # Project README
@@ -148,6 +148,16 @@ npm run eval exclude-known surprise-exclude  # user-token paths; needs EVAL_SPOT
 ```
 
 Eval harness lives in `evals/` (17 evals). Suggested local gate: `npm run test` + `eval:smoke` + `eve eval refusal`. Full quality suite on demand with `npm run eval` — no CI workflow required. Needs AI Gateway (agent + judge) and Spotify client credentials. User-token evals need `EVAL_SPOTIFY_REFRESH_TOKEN` (rotated tokens cached in `.eval-spotify-token.json`). URI checks fail closed when `EVAL_REQUIRE_SPOTIFY=1`.
+
+---
+
+## Dependency updates
+
+- `.github/dependabot.yml`: monthly, grouped updates for `dj-app/`, the smoke tests and GitHub Actions; 3-day `cooldown`; **major versions are ignored** (proposed separately, never auto-merged).
+- `.github/workflows/dependabot-automerge.yml` (daily): merges a Dependabot PR only when its latest commit is ≥3 days old (security fixes too; the owner can waive this with the `skip-cooloff` label), every check passed, and each Vercel deployment of it has a passing `smoke` check.
+- `.github/smoke/` + `.github/sites.json`: Playwright smoke tests (page loads, title/heading, no JS errors, no failed same-origin requests). They only load pages: never call `/api/show` or anything that spends AI Gateway or Spotify quota. Previews need the `VERCEL_BYPASS_DJ_APP` repo secret.
+- `dj-app/vercel.json` `ignoreCommand`: only changes under `dj-app/` trigger a deploy.
+- `eve` pins `ai` to an exact beta, so `ai` can only move with an `eve` upgrade.
 
 ---
 

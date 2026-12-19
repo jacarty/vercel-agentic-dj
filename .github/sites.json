@@ -1,0 +1,20 @@
+{
+  "_comment": "This repo's live site, for the smoke tests (previews and post-deploy). The daily check of all sites runs from jacarty/vercel-jc. previewIgnore (optional) lists failures (regex) tolerated on Vercel previews only.",
+  "sites": [
+    {
+      "name": "dj-app",
+      "repo": "jacarty/vercel-agentic-dj",
+      "folder": "dj-app",
+      "vercelProject": "dj-app",
+      "url": "https://dj-app.jamescarty.co.uk",
+      "bypassSecret": "VERCEL_BYPASS_DJ_APP",
+      "checks": [
+        {
+          "path": "/",
+          "title": "Agentic Radio DJ",
+          "selector": "h1"
+        }
+      ]
+    }
+  ]
+}

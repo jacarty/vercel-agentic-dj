@@ -1,0 +1,87 @@
+# Runs the smoke tests every time Vercel finishes a deployment.
+#   Preview:    tests the preview URL. The auto-merge job needs this to pass.
+#   Production: tests the live domain and opens an issue if it fails.
+name: Smoke tests (deployments)
+
+on: deployment_status
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: smoke-${{ github.event.deployment.environment }}-${{ github.event.deployment.sha }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: site
+        run: node .github/scripts/resolve-site.js
+        env:
+          DEPLOY_ENVIRONMENT: ${{ github.event.deployment.environment }}
+          DEPLOY_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+
+      - if: steps.site.outputs.name != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .github/smoke/package-lock.json
+
+      - if: steps.site.outputs.name != ''
+        working-directory: .github/smoke
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - if: steps.site.outputs.name != '' && steps.site.outputs.secret != ''
+        name: Check the Vercel bypass secret is set
+        env:
+          SECRET_NAME: ${{ steps.site.outputs.secret }}
+          HAS_SECRET: ${{ secrets[steps.site.outputs.secret] != '' }}
+        run: |
+          if [ "$HAS_SECRET" != "true" ]; then
+            echo "::error title=Missing secret::Repo secret $SECRET_NAME is not set, so this SSO-protected preview can't be tested. Generate Protection Bypass for Automation in the Vercel project's Deployment Protection settings and save it as $SECRET_NAME."
+            exit 1
+          fi
+
+      - if: steps.site.outputs.name != ''
+        id: test
+        working-directory: .github/smoke
+        run: npx playwright test 2>&1 | tee output.txt; exit ${PIPESTATUS[0]}
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+          BASE_URL: ${{ steps.site.outputs.base_url }}
+          PREVIEW: ${{ steps.site.outputs.production != 'true' }}
+          BYPASS_SECRET: ${{ steps.site.outputs.secret != '' && secrets[steps.site.outputs.secret] || '' }}
+
+      - if: failure() && steps.site.outputs.production == 'true'
+        name: Open an issue for a failed production deploy
+        working-directory: .github/smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ steps.site.outputs.name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.event.deployment.sha }}
+        run: |
+          gh label create site-down --color B60205 --description "A live site failed its smoke tests" --force
+          {
+            echo "Production smoke tests failed for **$SITE** after deploying \`${SHA:0:7}\`."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "If the site is broken, roll back with Vercel's Instant Rollback (project → Deployments → previous production deployment → Promote / Instant Rollback)."
+            echo
+            echo '```'
+            tail -n 60 output.txt 2>/dev/null || echo "(no test output)"
+            echo '```'
+          } > body.md
+          gh issue create --title "Site down: $SITE (production deploy ${SHA:0:7})" --label site-down --body-file body.md

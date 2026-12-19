@@ -1,0 +1,11 @@
+{
+  "name": "site-smoke-tests",
+  "private": true,
+  "description": "Playwright smoke tests for the sites listed in ../sites.json",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

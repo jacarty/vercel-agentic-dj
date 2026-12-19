@@ -1,0 +1,67 @@
+# Low-noise updates; see workflows/dependabot-automerge.yml for merging.
+# - Monthly and grouped: at most one version-update PR per ecosystem a month.
+# - Security updates are raised straight away, grouped. `cooldown` doesn't
+#   apply to them, so the auto-merge job enforces the 3-day wait instead.
+# - Major versions are ignored here (this also holds back a security fix that
+#   needs a major); the weekly patching task proposes those.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /dj-app
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      app-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      app:
+        applies-to: version-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /.github/smoke
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(smoke)"
+    groups:
+      smoke-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      smoke:
+        applies-to: version-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 1
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

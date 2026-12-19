@@ -4,6 +4,7 @@ import {
   excludedUrisFromSearchCalls,
   showUsesAnyUri,
 } from "../lib/exclusion-eval.ts";
+import type { Show } from "../lib/show-schema.ts";
 
 describe("library exclusion helpers", () => {
   it("collects excluded URIs from search_tracks outputs", () => {

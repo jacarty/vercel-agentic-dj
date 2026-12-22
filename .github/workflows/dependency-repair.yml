@@ -81,6 +81,8 @@ jobs:
       limit: ${{ steps.decide.outputs.limit }}
       edits: ${{ steps.decide.outputs.edits }}
       why: ${{ steps.decide.outputs.why }}
+      install_in: ${{ steps.decide.outputs.install_in }}
+      install_run: ${{ steps.decide.outputs.install_run }}
       prompt: ${{ steps.decide.outputs.prompt }}
     steps:
       - name: Check out the policy and the prompt
@@ -156,11 +158,22 @@ jobs:
             raise "repair.max_attempts must be between 1 and 3" unless (1..3).cover?(limit)
             puts limit
             puts paths.map { |p| "Edit(#{p})" }.join(",")
-            puts policy.key?("host")' .github/maintenance/policy.yml)
+            puts policy.key?("host")
+            review = policy["review"]
+            install = review.is_a?(Hash) && review["install"].is_a?(Hash) ? review["install"] : {}
+            folder = install.fetch("in", ".").to_s
+            command = install["run"].to_s
+            raise "review.install.in is not a folder in this repository" unless folder == "." || folder.match?(%r{\A[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\z})
+            raise "review.install.run must be one line" if command.match?(/[\r\n]/)
+            puts folder
+            puts command' .github/maintenance/policy.yml)
           limit=$(sed -n 1p <<< "$settings")
           edits=$(sed -n 2p <<< "$settings")
           # With a host, the gate tests the preview. With none, your CI is the test.
           host=$(sed -n 3p <<< "$settings")
+          # Where and how the update's packages are installed for Claude to read.
+          install_in=$(sed -n 4p <<< "$settings")
+          install_run=$(sed -n 5p <<< "$settings")
           [ -n "$edits" ] || stop "the policy lists no paths a fix may change, so the fix loop is off."
 
           # Which pull request and which commit.
@@ -334,6 +347,8 @@ jobs:
             echo "limit=$limit"
             echo "edits=$edits"
             echo "why=$why"
+            echo "install_in=$install_in"
+            echo "install_run=$install_run"
             echo "prompt<<$delimiter"
             cat .github/maintenance/repair-prompt.md
             if [ "$why" = assessment ]; then
@@ -406,7 +421,51 @@ jobs:
             tail -n 300 "$RUNNER_TEMP/failed.log" > .repair-context/failure.txt
           fi
           gh api "repos/$GH_REPO/pulls/$PR" --jq '{title, body}' > .repair-context/pr.json
+          # This repository's own checks on the commit (lint, types, unit
+          # tests: whatever its CI runs), by each workflow's newest run. The
+          # pipeline's own checks are left out.
+          {
+            echo "This repository's own CI on this commit:"
+            gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" --jq '
+              [.workflow_runs[] | select((.path // "") | endswith("/maintenance-ci.yml") | not)]
+              | group_by(.workflow_id) | map(max_by(.created_at))
+              | .[] | "\(.id) \(if .status != "completed" then "running" else (.conclusion // "none") end) \(.name)"' > "$RUNNER_TEMP/ci.txt" || : > "$RUNNER_TEMP/ci.txt"
+            [ -s "$RUNNER_TEMP/ci.txt" ] || echo "- No CI run was found for it."
+            while read -r id result name; do
+              [ -n "$id" ] || continue
+              case "$result" in
+                success) echo "- $name: passed." ;;
+                running) echo "- $name: had not finished when this was written." ;;
+                failure)
+                  echo "- $name: FAILED. The end of its log:"
+                  { gh run view "$id" --log-failed || true; } | tail -n 80 | cut -f3- | sed 's/^/    /'
+                  ;;
+                *) echo "- $name: ended \"$result\"." ;;
+              esac
+            done < "$RUNNER_TEMP/ci.txt"
+          } > .repair-context/ci.txt
           git diff --no-ext-diff --no-textconv --no-renames "$BASE_SHA...$SHA" | head -c 400000 > .repair-context/update.patch || true
+
+      # The update's packages, as files for Claude to read: how they use each
+      # other, and the changelogs most of them ship. The command is the
+      # policy's, from the default branch, and must not run the packages' own
+      # install scripts. This step is given no secret.
+      - name: Install the update's packages, for reading only
+        env:
+          INSTALL_IN: ${{ needs.prepare.outputs.install_in }}
+          INSTALL_RUN: ${{ needs.prepare.outputs.install_run }}
+        run: |
+          note=.repair-context/packages.txt
+          if [ -z "$INSTALL_RUN" ]; then
+            echo "The update's packages are not installed: the policy names no install command." > "$note"
+            exit 0
+          fi
+          if (cd "$INSTALL_IN" && timeout 600 bash -c "$INSTALL_RUN") > "$RUNNER_TEMP/install.log" 2>&1; then
+            echo "The update's packages are installed under $INSTALL_IN, with: $INSTALL_RUN" > "$note"
+          else
+            tail -n 20 "$RUNNER_TEMP/install.log"
+            echo "The update's packages could not be installed, so they cannot be read." > "$note"
+          fi
 
       - name: Claude proposes a fix
         id: claude

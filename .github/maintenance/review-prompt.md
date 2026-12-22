@@ -23,9 +23,8 @@ You can read and search files. You cannot edit, run commands or use the network.
 ## Your answer
 
 - `recommendation`: exactly one of
-  - `merge`: no breaking change touches what this repository uses, and the tests passed.
-  - `look-closer`: something specific needs a person to check first. Say what, and where.
-  - `do-not-merge`: a breaking change affects code this repository uses, or the tests failed because of the update.
+  - `merge`: you checked each breaking change against the code, none touches what this repository uses, and the tests passed.
+  - `do-not-merge`: anything else. A breaking change affects code this repository uses, the tests failed, or you could not confirm that it is safe.
 - `summary`: plain text for the pull request, under 2,500 characters. Start with the recommendation's reason in one sentence. Then one short paragraph per dependency that moves to a new major or 0.x version: what changed, where this repository uses it, and whether it is affected. End with anything a person should check by hand. No headings, no code blocks, no backticks.
 
-Prefer `look-closer` to a guess. A person will read this and decide; you are saving them the reading, not making the decision.
+There is no middle answer. Depending on this repository's policy, `merge` may release the update with nobody reading it first, so give it only when you have checked and are confident. `do-not-merge` starts an attempt to fix this repository's code, so say in the summary exactly what you found or could not confirm, and where: the fixer works from your words.

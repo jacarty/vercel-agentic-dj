@@ -95,7 +95,7 @@ flowchart TB
   UI -->|"POST brief optional token"| ShowRoute
   ShowRoute --> Classify[brief classifier]
   Classify --> ShowRoute
-  ShowRoute -->|"WAF dj-build or dj-build-guest"| ShowRoute
+  ShowRoute -->|"WAF dj-build"| ShowRoute
   ShowRoute -->|OIDC or loopback| Eve
   Eve --> Agent
   Agent -->|search_tracks Client Credentials| Spotify
@@ -109,7 +109,7 @@ flowchart TB
 ### Build path (`POST /api/show`)
 
 1. Browser sends the listener's Spotify access token in `x-spotify-user-token`.
-2. Route validates via Spotify `/me`, rate-limits on user id (WAF rule `dj-build`).
+2. Route validates via Spotify `/me`, rate-limits on `user:<id>` (WAF rule `dj-build`; guests use the same rule with `guest:<ip>`).
 3. Route creates or resumes an Eve session on `/eve/v1/session`.
 4. When `excludeKnown: true`, the same user token is forwarded on session create; `channels/eve.ts` lifts it into session auth for `search_tracks`.
 5. Route walks the Eve stream until `finalize_show` emits the Show JSON.

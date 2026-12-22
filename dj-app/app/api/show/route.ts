@@ -11,6 +11,7 @@ import {
 } from "@/lib/spotify-library";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { checkRateLimit } from "@vercel/firewall";
+import { buildRateLimitKey, rateLimitResult } from "@/lib/rate-limit";
 import { createHash } from "node:crypto";
 
 // Runs server-side. eve is mounted in this same Next.js app via withEve, so the
@@ -37,9 +38,9 @@ const USER_TOKEN_HEADER = "x-spotify-user-token";
 
 const SPOTIFY_ME_URL = "https://api.spotify.com/v1/me";
 
-// Rate limit IDs — must match Vercel Firewall rule names in the dashboard.
+// Rate limit ID — must match the Vercel Firewall rule in the dashboard. One
+// rule covers every build; the key says whose count it is.
 const RATE_LIMIT_ID = "dj-build";
-const GUEST_RATE_LIMIT_ID = "dj-build-guest";
 
 // How many times one build may reconnect to the agent's stream. eve ends a
 // read after about a minute, and the build's own timeout stops it long before this.
@@ -141,22 +142,6 @@ function clientIp(req: Request): string {
 
 function hashIp(ip: string): string {
   return createHash("sha256").update(ip).digest("hex").slice(0, 16);
-}
-
-async function isRateLimited(
-  req: Request,
-  rateLimitId: string,
-  rateLimitKey: string,
-): Promise<boolean> {
-  try {
-    const { rateLimited } = await checkRateLimit(rateLimitId, {
-      request: req,
-      rateLimitKey,
-    });
-    return rateLimited;
-  } catch {
-    return false;
-  }
 }
 
 // Three ways to drive this route: a brief, a surprise-me seed from Liked Songs,
@@ -303,23 +288,29 @@ export async function POST(req: Request) {
   // Rate-limit fresh builds. Resumes are never charged.
   if (mode.kind === "fresh" || mode.kind === "surprise") {
     const rateLimitKey =
-      caller.actor === "guest" ? caller.rateLimitKey : caller.userId;
-    const rateLimitId =
-      caller.actor === "guest" ? GUEST_RATE_LIMIT_ID : RATE_LIMIT_ID;
-    if (await isRateLimited(req, rateLimitId, rateLimitKey)) {
+      caller.actor === "guest"
+        ? buildRateLimitKey("guest", caller.rateLimitKey)
+        : buildRateLimitKey("user", caller.userId);
+    const limit = await rateLimitResult(() =>
+      checkRateLimit(RATE_LIMIT_ID, { request: req, rateLimitKey }),
+    );
+    if (limit !== "allowed") {
+      // A check that gave no answer refuses the build, as a limit does.
+      const limited = limit === "limited";
       logBuildEvent({
         event: "build_rejected",
-        outcome: "rate_limit",
+        outcome: limited ? "rate_limit" : "rate_limit_unavailable",
         actor: caller.actor,
         userId: caller.actor === "spotify" ? caller.userId : undefined,
         brief: mode.kind === "fresh" ? mode.brief : undefined,
       });
       return Response.json(
         {
-          error:
-            "You've reached the build limit for now — give it a little while and try again.",
+          error: limited
+            ? "You've reached the build limit for now — give it a little while and try again."
+            : "Show builds are unavailable right now — please try again in a few minutes.",
         },
-        { status: 429 },
+        { status: limited ? 429 : 503 },
       );
     }
   }

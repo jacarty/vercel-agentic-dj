@@ -9,6 +9,7 @@ export type BuildLogOutcome =
   | "no_finalize"
   | "no_tools"
   | "rate_limit"
+  | "rate_limit_unavailable"
   | "auth_required"
   | "stream_error"
   | "success";

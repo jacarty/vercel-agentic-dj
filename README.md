@@ -86,9 +86,11 @@ The Eve agent is co-located with the Next.js app via `withEve` — one same-orig
 Deploy to [Vercel](https://vercel.com) with the **root directory** set to `dj-app`.
 
 - Eve routes are served at `/eve/v1/*` on the same host as the player
-- Configure Vercel Firewall rate-limit rules:
-  - **`dj-build`** — keyed on Spotify user id (connected users)
-  - **`dj-build-guest`** — keyed on client IP (guest builds without Spotify)
+- Configure one Vercel Firewall rate-limit rule, **`dj-build`**, with keys set to "API controlled". The app sends the key:
+  - `user:<Spotify user id>` for connected users
+  - `guest:<client IP>` for guest builds without Spotify
+
+  Both kinds of caller get the same limit, each on its own count.
 - Set an AI Gateway usage budget in the Vercel dashboard (recommended cost backstop)
 - Register the production Spotify redirect URI before going live
 

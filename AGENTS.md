@@ -119,8 +119,8 @@ Fresh briefs run through `lib/brief-classifier.ts` (Haiku via AI Gateway) before
 
 ### Rate limits
 
-- Connected fresh/surprise: WAF id `dj-build`, key = Spotify user id
-- Guest fresh: WAF id `dj-build-guest`, key = client IP
+- Connected fresh/surprise: WAF id `dj-build`, key = `user:<Spotify user id>`
+- Guest fresh: the same WAF id `dj-build`, key = `guest:<client IP>`
 - Resumes: exempt
 
 ### Auth header
@@ -194,7 +194,7 @@ main                    ← production; protected
 - **Platform:** Vercel, root directory `dj-app`
 - **Eve:** Co-located via `withEve` in `next.config.ts` — routes at `/eve/v1/*`, no separate agent host
 - **Spotify:** Register prod redirect URI; maintain dashboard allowlist in Development mode
-- **WAF:** Rate-limit rule ID `dj-build`, keyed on Spotify user id
+- **WAF:** One rate-limit rule, ID `dj-build`, keyed on `user:<Spotify user id>` or `guest:<client IP>`
 - **AI Gateway:** Budget and rate limits configured in Vercel dashboard; OIDC auth in production (no API key in repo)
 - **Deployment Protection:** previews are behind Vercel Authentication. The show route calls its own agent over HTTP, so it sends `x-vercel-protection-bypass` on that call. Protection Bypass for Automation must stay on for the `dj` project; Vercel then sets `VERCEL_AUTOMATION_BYPASS_SECRET` on every deployment. Without it a preview loads but cannot build a show
 

@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
-    "@vercel/firewall": "^1.2.1",
+    "@vercel/firewall": "^2.0.2",
     "@vercel/oidc": "^3.7.1",
     "ai": "7.1.15",
     "eve": "1.21.0",

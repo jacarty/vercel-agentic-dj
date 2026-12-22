@@ -30,7 +30,7 @@ If no issue exists for the work, create one before opening the PR so the board r
 
 ## Remote gates on every PR
 
-- **`ci`** (`.github/workflows/ci.yml`): lint and the unit tests in `dj-app/`. It's a required check in the `main-protection` ruleset. Run it locally from `dj-app/` with `npm run lint` and `npm test`.
+- **`ci`** (`.github/workflows/ci.yml`): lint, a type check and the unit tests in `dj-app/`. It's a required check in the `main-protection` ruleset. Run it locally from `dj-app/` with `npm run lint`, `npx tsc --noEmit` and `npm test`.
 - **Codex GitHub review** (when the Codex GitHub app is installed on the repo): Codex reviews every PR, following the **Review guidelines** in `AGENTS.md`. Address every P0/P1 before merging: fix it, or justify it in the PR. Wait for its review to finish before merging: its summary comment on the PR shows the status, and it reacts 👍 when it has nothing to raise. If it has suggestions, verify each one, fix what holds up in a new commit, and comment `@codex review` on the PR: a push alone doesn't start a new review. Repeat until it reacts 👍. It isn't a required check, so the merge button won't wait for it: the app posts a review, not a status check, so a ruleset can't require it. Making it one would mean a workflow running `openai/codex-action` with an API key secret in every repo, paying for every PR, and no runs on PRs from forks, so the toolkit doesn't. With Claude's subagents and the local `antigravity` gate, that's three model families on every change.
 
 <!-- Add the other checks that run on every PR in this repo, e.g.:

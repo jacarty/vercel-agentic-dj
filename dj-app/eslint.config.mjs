@@ -21,6 +21,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Eve eval/dev runtime artifacts (not app source)
     ".eve/**",
+    // Output of `eve build`.
+    ".output/**",
   ]),
 ]);
 

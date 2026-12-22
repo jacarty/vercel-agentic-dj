@@ -52,16 +52,15 @@ export default defineEval({
 
     t.log(`seed: ${seed.artist} — ${seed.name}`);
 
-    const turn = await t.send({
-      message: formatSurpriseBrief(seed, COUNT),
+    const turn = await t.send(formatSurpriseBrief(seed, COUNT), {
       headers: { [USER_TOKEN_HEADER]: userToken },
     });
     turn.expectOk();
 
-    t.completed();
+    t.succeeded();
     t.calledTool("search_tracks");
-    t.calledTool("finalize_show", { isError: false });
-    t.loadedSkill("build_energy_arc").soft();
+    t.calledTool("finalize_show", { status: "completed" });
+    t.calledSkill("build_energy_arc").soft();
 
     const excluded = excludedUrisFromSearchCalls(turn.toolCalls);
     if (excluded.size === 0) {

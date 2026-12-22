@@ -36,10 +36,12 @@ Sign-in is not tested. Spotify sign-in needs a real account in a browser.
 Below version 1.0 a package may break things in a minor release, so a new 0.x version is treated like a major one. Either is sound but risky, so it is not merged for you. Three things happen:
 
 1. **It is tested like any update**, on its preview, including the real show build.
-2. **The gate then holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which package and why. Red here means "held for you", not "broken".
+2. **The gate then holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which version step and why. Red here means "held for you", not "broken".
 3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of three recommendations: looks safe to merge, look closer, or do not merge.
 
-The assessment is advice. Claude can read and search the repository and nothing else: it cannot edit, commit, run commands or use the network. Passing tests and a "looks safe" are evidence, not proof, so read what it flags. Then merge the pull request yourself, or close it.
+The assessment is advice. Claude can read and search the repository and nothing else: it cannot edit, commit, run commands or use the network, and its job holds no token that can write.
+
+The fix loop does not run on these updates. If one fails its tests, the assessment says so and includes the end of the failed log; whether to fix it is yours. Passing tests and a "looks safe" are evidence, not proof, so read what it flags. Then merge the pull request yourself, or close it.
 
 One package in a group is enough: a group of nine updates with one new 0.x version is reviewed as a whole.
 

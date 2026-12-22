@@ -28,9 +28,9 @@ on:
 
 permissions: {}
 
-# One at a time for each pull request.
+# One at a time for each branch. A fork's branch of the same name is kept apart.
 concurrency:
-  group: dependency-review-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch }}
+  group: dependency-review-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -48,7 +48,6 @@ jobs:
       pr: ${{ steps.decide.outputs.pr }}
       sha: ${{ steps.decide.outputs.sha }}
       run: ${{ steps.decide.outputs.run }}
-      head_ref: ${{ steps.decide.outputs.head_ref }}
       base_sha: ${{ steps.decide.outputs.base_sha }}
       tests: ${{ steps.decide.outputs.tests }}
       prompt: ${{ steps.decide.outputs.prompt }}
@@ -118,7 +117,6 @@ jobs:
             echo "pr=$pr"
             echo "sha=$sha"
             echo "run=$RUN_ID"
-            echo "head_ref=$(pull .head.ref)"
             echo "base_sha=$(pull .base.sha)"
             echo "tests=$tests"
             echo "prompt<<$delimiter"
@@ -133,19 +131,21 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
+      # Read only, and no id-token: this job never holds a token that can
+      # write to the repository. The fix loop needs Claude's GitHub app to
+      # commit; an assessment does not.
       contents: read
       actions: read
       pull-requests: read
-      id-token: write # how the action signs in as Claude's GitHub app
     outputs:
       answer: ${{ steps.claude.outputs.structured_output }}
     steps:
-      # The update's branch, as files for Claude to read. Nothing in it is
-      # run, and no credential is left in it.
+      # The commit the gate held, as files for Claude to read. Nothing in it
+      # is run, and no credential is left in it.
       - name: Check out the update
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare.outputs.head_ref }}
+          ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -160,15 +160,15 @@ jobs:
           TESTS: ${{ needs.prepare.outputs.tests }}
         run: |
           set -euo pipefail
-          # The branch must still be where the gate held it.
-          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::The update's branch moved on since the gate ran."; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::The checkout is not the commit the gate held."; exit 1; }
           mkdir -p .review-context
           gh api "repos/$GH_REPO/pulls/$PR" --jq '{title, body}' > .review-context/pr.json
           git diff --no-ext-diff --no-textconv --no-renames "$BASE_SHA...$SHA" | head -c 400000 > .review-context/update.patch || true
           # Why it was held: the lines the gate's needs-review job printed.
           gh run view "$RUN" --log > "$RUNNER_TEMP/gate.log" || : > "$RUNNER_TEMP/gate.log"
-          { grep -F $'needs-review\t' "$RUNNER_TEMP/gate.log" || true; } | cut -f3- | sed -E 's/^[0-9TZ:.-]+ //' |
-            { grep -E '^(\*\*Needs review|- )' || true; } | head -n 40 > .review-context/reasons.txt
+          # Each log line is: job, step, then a timestamp and the text.
+          awk -F'\t' '$1 == "needs-review"' "$RUNNER_TEMP/gate.log" | cut -f3- | sed -E 's/^[0-9TZ:.-]+ //' |
+            { grep -E '^(\*\*Needs review|- )' || true; } | sed -n '1,40p' > .review-context/reasons.txt
           [ -s .review-context/reasons.txt ] || echo "A major or new 0.x version (the gate's own reasons could not be read)." > .review-context/reasons.txt
           {
             case "$TESTS" in
@@ -178,7 +178,8 @@ jobs:
             esac
             if [ "$TESTS" = failure ]; then
               echo
-              { gh run view "$RUN" --log-failed || true; } | tail -n 200
+              # Only the test job's own lines, not the jobs that failed after it.
+              { gh run view "$RUN" --log-failed || true; } | awk -F'\t' '$1 == "smoke / preview"' | tail -n 200
             fi
           } > .review-context/tests.txt
 
@@ -187,17 +188,24 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # This job's own read-only token, so the action does not fetch the
+          # Claude app's, which can write.
+          github_token: ${{ github.token }}
           # The gate run that starts this was itself started by Dependabot's commit.
           allowed_bots: "dependabot[bot]"
           prompt: ${{ needs.prepare.outputs.prompt }}
           # What confines Claude here: it can read and search, and nothing
           # else. No edits, no commits, no shell, no network. In the default
           # permission mode, whatever no rule below allows is denied.
+          # The Read rules keep it out of where the runner holds this job's
+          # secrets (its own process environment, and the runner's temporary
+          # files): release notes are other people's text, and what Claude
+          # writes is posted in public.
           claude_args: |
             --permission-mode default
             --max-turns 40
             --allowedTools "Read,Grep,Glob"
-            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details,Read(//proc/**),Read(//sys/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["recommendation","summary"],"properties":{"recommendation":{"type":"string","enum":["merge","look-closer","do-not-merge"]},"summary":{"type":"string"}}}'
 
   report:
@@ -222,7 +230,8 @@ jobs:
           set -euo pipefail
           # Claude's words are text to show, never to act on: no backticks, a
           # limit, and nothing that reads as one of this workflow's own notes.
-          summary=$(printf '%s' "$ANSWER" | jq -r '.summary // empty' 2>/dev/null | tr -d '`' | sed -e 's/dependency-review:/dependency-review /g' -e 's/dependency-repair:/dependency-repair /g' -e 's/<!--//g' | head -c 3000) || summary=""
+          # Every < goes first, so removing one cannot join the pieces of a note.
+          summary=$(printf '%s' "$ANSWER" | jq -r '(.summary // "")[0:3000]' 2>/dev/null | tr -d '`<' | sed -e 's/dependency-review:/dependency-review /g' -e 's/dependency-repair:/dependency-repair /g') || summary=""
           verdict=$(printf '%s' "$ANSWER" | jq -r '.recommendation // empty' 2>/dev/null) || verdict=""
           # The pull request must still be at the commit that was assessed.
           head=$(gh pr view "$PR" --json headRefOid --jq '.headRefOid')

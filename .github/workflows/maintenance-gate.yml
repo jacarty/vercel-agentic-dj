@@ -172,7 +172,7 @@ jobs:
   review:
     name: needs-review
     needs: [scope, policy, smoke]
-    if: always() && needs.policy.result == 'success' && needs.policy.outputs.review != ''
+    if: always() && needs.policy.result == 'success' && needs.policy.outputs.verdict == 'review'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -210,7 +210,7 @@ jobs:
           POLICY: ${{ needs.policy.result }}
           HOST: ${{ needs.scope.outputs.host }}
           SMOKE: ${{ needs.smoke.result }}
-          REVIEW: ${{ needs.policy.outputs.review }}
+          VERDICT: ${{ needs.policy.outputs.verdict }}
           SECURITY: ${{ needs.policy.outputs.security }}
           OPENED: ${{ github.event.pull_request.created_at }}
         run: |
@@ -235,8 +235,14 @@ jobs:
                 exit 1
               fi
               # A major or new 0.x version is tested, then left for a person.
-              if [ -n "$REVIEW" ]; then
+              # Only the rules' own word "pass" releases an update: a verdict
+              # that is missing or unknown holds it.
+              if [ "$VERDICT" = review ]; then
                 say "**Held for review.** A major or new 0.x version, which a person merges. Preview smoke tests: $SMOKE. See the needs-review job for which, and the pull request for an assessment."
+                exit 1
+              fi
+              if [ "$VERDICT" != pass ]; then
+                say "**Held.** The update rules gave no verdict, so nothing is released. Preview smoke tests: $SMOKE."
                 exit 1
               fi
               # Nothing releases while a freeze-updates issue is open. Checked

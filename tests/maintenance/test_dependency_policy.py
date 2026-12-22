@@ -221,6 +221,7 @@ class Versions(Repo, unittest.TestCase):
 
     def security(self, message):
         gh_output = os.path.join(self.tmp.name, "output")
+        open(gh_output, "w").close()  # each run starts with nothing said
         self.write("package-lock.json", lock("1.2.4"))
         self.commit(message)
         status, out = self.run_rules(GITHUB_OUTPUT=gh_output)
@@ -234,6 +235,8 @@ class Versions(Repo, unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertIn("**Needs review.**", out)
         self.assertNotIn("**Passed.**", out)
+        self.assertIn("verdict=review\n", output)
+        self.assertNotIn("verdict=pass", output)
         told = output.split("review<<", 1)[1].split("\n", 1)[1]
         for reason in reasons:
             self.assertIn(reason, told)
@@ -242,12 +245,12 @@ class Versions(Repo, unittest.TestCase):
     def test_minor_and_patch_updates_pass(self):
         status, out, output = self.security(labelled("patch", "minor"))
         self.assertEqual(status, 0, out)
-        self.assertEqual(output, "security=false\n")
+        self.assertEqual(output, "security=false\nverdict=pass\n")
 
     def test_an_update_from_a_security_group_waits_even_when_labelled(self):
         message = labelled("patch").replace("...\n", "  dependency-group: app-security\n...\n")
         status, out, output = self.security(message)
-        self.assertEqual((status, output), (0, "security=true\n"), out)
+        self.assertEqual((status, output), (0, "security=true\nverdict=pass\n"), out)
 
     def test_a_major_update_needs_review(self):
         for kinds in (("major",), ("patch", "major")):
@@ -267,6 +270,16 @@ class Versions(Repo, unittest.TestCase):
         status, out, output = self.security(labelled("patch", title="Bump x from 1.2.3 to 1.2.4"))
         self.assertEqual(status, 0, out)
         self.assertNotIn("review", output)
+        self.assertIn("verdict=pass\n", output)
+
+    def test_a_held_update_gives_no_verdict(self):
+        gh_output = os.path.join(self.tmp.name, "output")
+        self.write("package-lock.json", lock("1.2.4"))
+        self.commit("bump x from 1.2.3 to 1.2.4")
+        status, out = self.run_rules(GITHUB_OUTPUT=gh_output)
+        self.assertEqual(status, 1, out)
+        told = open(gh_output).read() if os.path.exists(gh_output) else ""
+        self.assertNotIn("verdict", told)
 
     def test_every_reason_is_given_once(self):
         told = self.assertNeedsReview(
@@ -286,7 +299,7 @@ class Versions(Repo, unittest.TestCase):
     def test_a_security_patch_passes_and_is_marked_to_wait(self):
         status, out, output = self.security(labelled(None, title="Bump x from 1.2.3 to 1.2.4"))
         self.assertEqual(status, 0, out)
-        self.assertEqual(output, "security=true\n")
+        self.assertEqual(output, "security=true\nverdict=pass\n")
 
     def test_real_security_update_messages_are_read(self):
         """The shapes Dependabot really writes: one package, and several raised together."""
@@ -294,7 +307,7 @@ class Versions(Repo, unittest.TestCase):
                   "- [Commits](https://example.com/x/compare/v7.0.6...v7.1.2)\n\n---\nupdated-dependencies:\n"
                   "- dependency-name: x\n  dependency-version: 7.1.2\n  dependency-type: indirect\n...\n")
         status, out, output = self.security(single)
-        self.assertEqual((status, output), (0, "security=true\n"), out)
+        self.assertEqual((status, output), (0, "security=true\nverdict=pass\n"), out)
         git(self.repo, "reset", "-q", "--hard", self.base)
         together = ("build(deps): bump a and b in /app\n\nBumps [a](https://example.com/a) to 0.35.6 and updates ancestor dependency [b](https://example.com/b).\n\n"
                     "Updates `a` from 0.34.5 to 0.35.6\n- [Commits](https://example.com/a/compare/v0.34.5...v0.35.6)\n\n"

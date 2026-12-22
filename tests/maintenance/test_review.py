@@ -72,7 +72,7 @@ class Decide(unittest.TestCase):
         self.assertEqual((status, go), (0, "true"), out)
         outputs = self.gh.outputs
         self.assertEqual((outputs["pr"], outputs["sha"], outputs["run"], outputs["tests"]), ("7", SHA, "44", "success"))
-        self.assertEqual(outputs["head_ref"], "dependabot/npm_and_yarn/x")
+        self.assertNotIn("head_ref", outputs)
         self.assertIn("You change nothing.", self.gh.output_text)
 
     def test_how_the_tests_ended_is_passed_on(self):
@@ -192,6 +192,15 @@ class Report(unittest.TestCase):
         self.assertNotIn("dependency-repair:attempt", inside)
         self.assertEqual(note.count("dependency-review:assessed:"), 1)
 
+    def test_a_note_cannot_be_pieced_together_around_what_is_removed(self):
+        for text in ("dependency-review<!--:assessed:" + "c" * 40, "dependency-repair<:told:" + SHA,
+                     "dependency-repair<!--:attempt:" + SHA, "<!<!---- dependency-review<<!--:assessed:" + "c" * 40):
+            with self.subTest(text):
+                note = self.report(answer={"recommendation": "merge", "summary": text})
+                self.assertEqual(note.count("dependency-review:assessed:"), 1)
+                self.assertNotIn("dependency-repair:", note)
+                self.assertEqual(note.count("<!--"), 1)
+
     def test_a_long_assessment_is_cut_short(self):
         note = self.report(answer={"recommendation": "merge", "summary": "x" * 9000})
         self.assertLess(len(note), 3600)
@@ -218,8 +227,7 @@ class Wiring(unittest.TestCase):
 
     def test_no_job_can_write_code_and_only_the_report_can_comment(self):
         self.assertEqual(self.jobs["prepare"]["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read"})
-        self.assertEqual(self.jobs["claude"]["permissions"],
-                         {"contents": "read", "actions": "read", "pull-requests": "read", "id-token": "write"})
+        self.assertEqual(self.jobs["claude"]["permissions"], {"contents": "read", "actions": "read", "pull-requests": "read"})
         self.assertEqual(self.jobs["report"]["permissions"], {"pull-requests": "write"})
 
     def test_claude_can_read_and_search_and_nothing_else(self):
@@ -231,6 +239,18 @@ class Wiring(unittest.TestCase):
             self.assertIn(tool, args.split("--disallowedTools", 1)[1].split("\n", 1)[0])
         self.assertNotIn("use_commit_signing", claude["with"])
         self.assertEqual(claude["with"]["allowed_bots"], "dependabot[bot]")
+
+    def test_claude_holds_no_token_that_can_write_and_is_kept_from_the_runners_secrets(self):
+        claude = step("dependency-review.yml", "claude", "Claude assesses the update")
+        self.assertEqual(claude["with"]["github_token"], "${{ github.token }}")
+        self.assertNotIn("id-token", self.jobs["claude"]["permissions"])
+        denied = claude["with"]["claude_args"].split("--disallowedTools", 1)[1].split("\n", 1)[0]
+        for place in ("Read(//proc/**)", "Read(//home/runner/work/_temp/**)"):
+            self.assertIn(place, denied)
+
+    def test_one_at_a_time_for_each_branch_and_never_shared_with_a_fork(self):
+        self.assertEqual(self.wf["concurrency"]["group"],
+                         "dependency-review-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}")
 
     def test_only_claudes_step_is_given_its_sign_in(self):
         for job_name, job in self.jobs.items():
@@ -244,7 +264,7 @@ class Wiring(unittest.TestCase):
     def test_the_update_is_checked_out_as_files_with_no_credential(self):
         (checkout,) = [s for s in self.jobs["claude"]["steps"] if s.get("uses", "").startswith("actions/checkout@")]
         self.assertIs(checkout["with"]["persist-credentials"], False)
-        self.assertEqual(checkout["with"]["ref"], "${{ needs.prepare.outputs.head_ref }}")
+        self.assertEqual(checkout["with"]["ref"], "${{ needs.prepare.outputs.sha }}")
 
     def test_claude_runs_once_and_the_report_runs_even_if_claude_fails(self):
         self.assertEqual(self.jobs["claude"]["if"], "needs.prepare.outputs.go == 'true' && github.run_attempt == 1")

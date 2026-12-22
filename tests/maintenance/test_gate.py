@@ -197,14 +197,14 @@ class Host(unittest.TestCase):
 
 class Result(unittest.TestCase):
     def report(self, scope="success", kind="update", policy="success", frozen=(), security="false", opened_days_ago=10,
-               host="true", smoke="success", review=""):
+               host="true", smoke="success", verdict="pass"):
         gh = GitHub(self)
         gh.answer(FROZEN, frozen if frozen is FAIL else list(frozen))
         opened = "not a date"
         if opened_days_ago is not None:
             then = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=opened_days_ago)
             opened = then.strftime("%Y-%m-%dT%H:%M:%SZ")
-        return gh.run(RESULT, SCOPE=scope, KIND=kind, POLICY=policy, HOST=host, SMOKE=smoke, REVIEW=review,
+        return gh.run(RESULT, SCOPE=scope, KIND=kind, POLICY=policy, HOST=host, SMOKE=smoke, VERDICT=verdict,
                       SECURITY=security, OPENED=opened)
 
     def test_update_passes_when_the_rules_pass(self):
@@ -259,16 +259,24 @@ class Result(unittest.TestCase):
     # A major or new 0.x version is tested, then held for a person.
 
     def test_an_update_that_needs_review_is_held_though_its_tests_passed(self):
-        status, out = self.report(review="It is a major version update.")
+        status, out = self.report(verdict="review")
         self.assertEqual(status, 1, out)
         self.assertIn("**Held for review.**", out)
         self.assertIn("Preview smoke tests: success", out)
         self.assertNotIn("**Passed.**", out)
 
     def test_an_update_that_needs_review_and_failed_its_tests_is_held_for_the_tests(self):
-        status, out = self.report(review="It is a major version update.", smoke="failure")
+        status, out = self.report(verdict="review", smoke="failure")
         self.assertEqual(status, 1, out)
         self.assertIn("Preview smoke tests: failure", out)
+
+    def test_only_the_word_pass_releases_an_update(self):
+        """A verdict lost on the way from the rules must hold, not pass."""
+        for verdict in ("", "passed", "PASS", "review\npass"):
+            with self.subTest(verdict):
+                status, out = self.report(verdict=verdict)
+                self.assertEqual(status, 1, out)
+                self.assertNotIn("**Passed.**", out)
 
     def test_the_needs_review_job_says_why_and_fails(self):
         gh = GitHub(self)

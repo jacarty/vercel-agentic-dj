@@ -166,12 +166,15 @@ reasons=$(sed '/^$/d' <<< "$reasons" | sort -u)
 if [ -n "$reasons" ]; then
   report "**Needs review.** The update is Dependabot's own and changes only listed dependency files, but a person decides whether to merge it: $(tr '\n' ' ' <<< "$reasons")"
   # Handed to the gate, which tests the update and then holds it for a person.
+  # The gate merges nothing without the word "pass", so a verdict that goes
+  # missing on the way holds the update.
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     mark="end-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-    { echo "review<<$mark"; echo "$reasons"; echo "$mark"; } >> "$GITHUB_OUTPUT"
+    { echo "verdict=review"; echo "review<<$mark"; echo "$reasons"; echo "$mark"; } >> "$GITHUB_OUTPUT"
   fi
 else
   report "**Passed.** No dependency moves to a breaking version, and the update changes only listed dependency files: $(echo "$files" | tr '\n' ' ')"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "verdict=pass" >> "$GITHUB_OUTPUT"; fi
 fi
 
 # The fixes, if any: every commit after Dependabot's last.

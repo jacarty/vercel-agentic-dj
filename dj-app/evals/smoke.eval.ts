@@ -22,9 +22,9 @@ export default defineEval({
     );
     turn.expectOk();
 
-    t.completed();
+    t.succeeded();
     t.calledTool("search_tracks");
-    t.calledTool("finalize_show", { isError: false });
+    t.calledTool("finalize_show", { status: "completed" });
 
     const show = extractShow(turn.toolCalls);
     t.check(show, matches(ShowSchema));

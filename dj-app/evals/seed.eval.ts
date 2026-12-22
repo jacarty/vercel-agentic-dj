@@ -27,10 +27,10 @@ export default defineEval({
     const turn = await t.send(formatSurpriseBrief(SEED, COUNT));
     turn.expectOk();
 
-    t.completed();
+    t.succeeded();
     t.calledTool("search_tracks");
-    t.calledTool("finalize_show", { isError: false });
-    t.loadedSkill("build_energy_arc").soft();
+    t.calledTool("finalize_show", { status: "completed" });
+    t.calledSkill("build_energy_arc").soft();
 
     const show = extractShow(turn.toolCalls);
     t.check(show, matches(ShowSchema));

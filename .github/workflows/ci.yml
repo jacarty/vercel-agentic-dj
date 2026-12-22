@@ -1,4 +1,4 @@
-# Lint and unit tests for the app in dj-app/. Runs on every pull request and
+# Lint, type check and unit tests for the app in dj-app/. Runs on every pull request and
 # on pushes to main, and reports one check, `ci`, which the main-protection
 # ruleset requires. It needs no secrets: the agent evals, which do, stay local.
 name: CI
@@ -40,6 +40,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
 
       - name: Unit tests
         run: npm test

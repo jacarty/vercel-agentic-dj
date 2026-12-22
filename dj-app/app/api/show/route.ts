@@ -2,6 +2,7 @@ import type { Show } from "@/lib/show";
 import { classifyBrief } from "@/lib/brief-classifier";
 import { CLASSIFIER_REJECT_MESSAGE } from "@/lib/show-messages";
 import { logBuildEvent } from "@/lib/build-log";
+import { ShowStreamWalker, followStream } from "@/lib/eve-stream";
 import { formatSurpriseBrief } from "@/lib/surprise-brief";
 import {
   EmptyLibraryError,
@@ -39,6 +40,10 @@ const SPOTIFY_ME_URL = "https://api.spotify.com/v1/me";
 // Rate limit IDs — must match Vercel Firewall rule names in the dashboard.
 const RATE_LIMIT_ID = "dj-build";
 const GUEST_RATE_LIMIT_ID = "dj-build-guest";
+
+// How many times one build may reconnect to the agent's stream. eve ends a
+// read after about a minute, and the build's own timeout stops it long before this.
+const MAX_STREAM_READS = 20;
 
 const OFF_TOPIC_STREAM_MESSAGE =
   "This app only builds themed Spotify shows. Describe a mood, genre, occasion, or vibe.";
@@ -449,12 +454,6 @@ type BuildContext = {
   brief?: string;
 };
 
-const TRACKED_TOOLS = new Set([
-  "search_tracks",
-  "load_skill",
-  "finalize_show",
-]);
-
 // OIDC bearer for the internal hop, applied to every eve call. Omitted in local
 // dev, where eve admits the loopback call via localDev().
 function oidcHeaders(oidcToken: string | null): Record<string, string> {
@@ -530,7 +529,7 @@ async function runResume(
   // below can't miss it — and a reconnect to a still-running build catches up
   // and follows it to completion.
   await attachAndWalk(
-    `${agentBase}/eve/v1/session/${encodeURIComponent(sessionId)}/stream?startIndex=0`,
+    `${agentBase}/eve/v1/session/${encodeURIComponent(sessionId)}/stream`,
     oidcHeaders(oidcToken),
     signal,
     emit,
@@ -539,8 +538,8 @@ async function runResume(
 }
 
 // Attach to an eve session stream and translate it into wire lines. Shared by
-// fresh builds and resumes — the only difference is the URL (a resume rewinds
-// with startIndex=0). Emits status phases, finishes on a completed show, and
+// fresh builds and resumes: both read the stream from its first line, so a
+// resume replays what the build has done so far. Emits status phases, finishes on a completed show, and
 // throws on a terminal agent failure or a stream that ends without a show.
 async function attachAndWalk(
   streamUrl: string,
@@ -549,16 +548,6 @@ async function attachAndWalk(
   emit: (line: WireLine) => void,
   ctx: BuildContext,
 ): Promise<void> {
-  const streamRes = await fetch(streamUrl, {
-    headers: { accept: "application/x-ndjson", ...authHeaders },
-    signal,
-  });
-  if (!streamRes.ok || !streamRes.body) {
-    throw new Error(
-      `Agent stream failed: ${streamRes.status} ${await streamRes.text()}`,
-    );
-  }
-
   // Walk the stream. Translate each event into a generic build phase for the
   // feed, dedupe consecutive identical phases (so N track searches collapse
   // into one "Crate-digging…" line), and finish on a *completed* finalize_show
@@ -568,74 +557,63 @@ async function attachAndWalk(
   // error back to the model, which can re-pick and call finalize_show again. We
   // remember the last failure reason and only report it if the turn actually
   // ends without a successful finalisation.
+  //
+  // eve ends each read after about a minute and expects the reader to come
+  // back from its cursor, so a long build is read over several connections.
   let lastPhase: string | null = null;
-  let lastFinalizeError: string | null = null;
-  let toolCalls = 0;
+  const walker = new ShowStreamWalker();
 
-  for await (const event of readNdjson(streamRes.body)) {
-    const show = showFromEvent(event);
-    if (show) {
-      emit({ type: "show", show });
-      return;
-    }
-
-    if (
-      event.type === "action.result" &&
-      TRACKED_TOOLS.has(event.data?.result?.toolName ?? "")
-    ) {
-      toolCalls++;
-    }
-
-    if (isFailedFinalize(event)) {
-      lastFinalizeError = errorText(event) ?? lastFinalizeError;
-    }
-
-    const phase = phaseFromEvent(event);
-    if (phase && phase !== lastPhase) {
-      emit({ type: "status", phase });
-      lastPhase = phase;
-    }
-
-    // A hard failure ends the run — surface the agent's own error text.
-    if (
-      event.type === "turn.failed" ||
-      event.type === "session.failed" ||
-      event.type === "step.failed"
-    ) {
-      const detail = errorText(event) ?? lastFinalizeError;
+  const open = async (startIndex: number) => {
+    const streamRes = await fetch(`${streamUrl}?startIndex=${startIndex}`, {
+      headers: { accept: "application/x-ndjson", ...authHeaders },
+      signal,
+    });
+    if (!streamRes.ok || !streamRes.body) {
       throw new Error(
-        detail
-          ? `The DJ hit a problem: ${detail}`
-          : "The DJ hit a problem and the run ended.",
+        `Agent stream failed: ${streamRes.status} ${await streamRes.text()}`,
       );
     }
-    // The turn ended cleanly but no show was emitted — if a finalize_show
-    // attempt failed along the way, that's almost always why.
-    if (
-      event.type === "turn.completed" ||
-      event.type === "session.waiting" ||
-      event.type === "session.completed"
-    ) {
-      if (toolCalls === 0) {
-        logBuildEvent({
-          event: "build_failed",
-          outcome: "no_tools",
-          actor: ctx.actor,
-          userId: ctx.userId,
-          brief: ctx.brief,
-          toolCalls: 0,
-        });
-        throw new Error(OFF_TOPIC_STREAM_MESSAGE);
+    return readNdjson(streamRes.body);
+  };
+
+  walk: for await (const events of followStream(open, MAX_STREAM_READS)) {
+    for (const step of walker.stepLine(events)) {
+      if (step.kind === "show") {
+        emit({ type: "show", show: step.show });
+        return;
       }
-      throw new Error(
-        lastFinalizeError
-          ? `The DJ couldn't finalise the show: ${lastFinalizeError}`
-          : "The agent finished the turn without finalising a show.",
-      );
+      if (step.kind === "phase") {
+        if (step.phase !== lastPhase) {
+          emit({ type: "status", phase: step.phase });
+          lastPhase = step.phase;
+        }
+        continue;
+      }
+      // A hard failure ends the run: surface the agent's own error text.
+      if (step.kind === "failed") {
+        throw new Error(
+          step.detail
+            ? `The DJ hit a problem: ${step.detail}`
+            : "The DJ hit a problem and the run ended.",
+        );
+      }
+      // The turn ended cleanly but no show was emitted. If a finalize_show
+      // attempt failed along the way, that is almost always why.
+      if (walker.toolCalls > 0) {
+        throw new Error(
+          walker.lastFinalizeError
+            ? `The DJ couldn't finalise the show: ${walker.lastFinalizeError}`
+            : "The agent finished the turn without finalising a show.",
+        );
+      }
+      break walk;
     }
   }
 
-  if (toolCalls === 0) {
+  // The agent ended its turn without using a tool: the brief was off-topic. A
+  // stream that merely stopped says nothing about the brief, so it is not that.
+  const { toolCalls, lastFinalizeError } = walker;
+  if (walker.ended && toolCalls === 0) {
     logBuildEvent({
       event: "build_failed",
       outcome: "no_tools",
@@ -654,114 +632,12 @@ async function attachAndWalk(
   );
 }
 
-// Map an eve event to a generic, never-wrong build phase, or null to ignore it.
-// Keyed only off fields verified present on the event: `type` and, for tool
-// results, `data.result.toolName`. Both skills collapse to one neutral phase
-// because the skill *name* lives on the load_skill input, not its result —
-// see the note in the chat if you want a distinct "Writing the intros…" phase.
-function phaseFromEvent(event: EveEvent): string | null {
-  switch (event.type) {
-    case "turn.started":
-      return "Briefing the DJ…";
-    case "action.result": {
-      switch (event.data?.result?.toolName) {
-        case "load_skill":
-          return "Consulting the playbook…";
-        case "search_tracks":
-          return "Crate-digging…";
-        // finalize_show is handled by showFromEvent, not here.
-        default:
-          return null;
-      }
-    }
-    // The DJ writes the nine intros while assembling the finalize_show call —
-    // a long stretch that emits no tool result. We can't see it directly, but
-    // the moment finalize_show is *requested* the composition is done and the
-    // show is being finalised, so we surface that as the closing phase. Reading
-    // actions.requested is the one event beyond action.result we agreed to use.
-    case "actions.requested":
-      return requestsFinalize(event) ? "Finalising the show…" : null;
-    default:
-      return null;
-  }
-}
-
-// Defensive check: does this actions.requested event reference finalize_show?
-// The event's payload shape isn't documented, so we scan the array fields it
-// plausibly carries and match on a tool name. If none match (shape differs from
-// our guess), we return false and simply emit no phase — never a wrong line.
-function requestsFinalize(event: EveEvent): boolean {
-  const d = event.data;
-  if (!d) return false;
-  for (const arr of [d.actions, d.toolCalls, d.requests]) {
-    if (!Array.isArray(arr)) continue;
-    for (const item of arr) {
-      if ((item?.toolName ?? item?.name) === "finalize_show") return true;
-    }
-  }
-  return false;
-}
-
-// Pull the Show off a *completed* finalize_show tool result; null otherwise.
-// A failed attempt returns null here and is handled by the walk, so the model
-// gets a chance to retry. finalize_show slims the model's view via
-// toModelOutput, but the full validated object still rides on action.result.
-function showFromEvent(event: EveEvent): Show | null {
-  if (event.type !== "action.result") return null;
-
-  const result = event.data?.result;
-  if (
-    !result ||
-    result.kind !== "tool-result" ||
-    result.toolName !== "finalize_show"
-  ) {
-    return null;
-  }
-
-  if (event.data?.status !== "completed") return null;
-
-  // The tool's outputSchema already validated this on the agent side.
-  return result.output as Show;
-}
-
-// True for a finalize_show action.result that did not complete successfully.
-function isFailedFinalize(event: EveEvent): boolean {
-  return (
-    event.type === "action.result" &&
-    event.data?.result?.toolName === "finalize_show" &&
-    event.data?.status !== "completed"
-  );
-}
-
-// Best human-readable error text from a failure-ish event, checking the spots
-// eve might carry it (`{ code, message, details }` on turn/step failures; an
-// error on the tool result for a rejected tool call). Returns null if none of
-// the known fields are populated, so callers can fall back to a generic line.
-function errorText(event: EveEvent): string | null {
-  const d = event.data;
-  if (!d) return null;
-
-  const fromErr = (e: string | { message?: string } | undefined) =>
-    typeof e === "string" ? e : e?.message;
-
-  const candidates = [
-    d.message,
-    fromErr(d.error),
-    fromErr(d.result?.error),
-    d.code,
-  ];
-  const found = candidates.find(
-    (c): c is string => typeof c === "string" && c.trim() !== "",
-  );
-  return found ?? null;
-}
-
 // Minimal NDJSON reader: decode the byte stream, split on newlines, and yield
-// one parsed JSON object per complete line. Partial lines are buffered across
+// one parsed JSON value per complete line (lib/eve-stream.ts says what a line holds). Partial lines are buffered across
 // chunk boundaries; a trailing unterminated line is flushed at the end.
 async function* readNdjson(
   body: ReadableStream<Uint8Array>,
-): AsyncGenerator<EveEvent> {
+): AsyncGenerator<unknown> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -776,37 +652,14 @@ async function* readNdjson(
       while ((newline = buffer.indexOf("\n")) !== -1) {
         const line = buffer.slice(0, newline).trim();
         buffer = buffer.slice(newline + 1);
-        if (line) yield JSON.parse(line) as EveEvent;
+        if (line) yield JSON.parse(line) as unknown;
       }
     }
     const tail = buffer.trim();
-    if (tail) yield JSON.parse(tail) as EveEvent;
+    if (tail) yield JSON.parse(tail) as unknown;
   } finally {
+    // Left early (the show arrived, or the build failed): let the connection go.
+    await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
-
-// Just the slice of eve's event shape this route reads. The full discriminated
-// union lives in eve/client (HandleMessageStreamEvent); we deliberately keep a
-// minimal local slice rather than importing it, so this wire-translation stays
-// decoupled from eve's internal event types.
-type EveEvent = {
-  type: string;
-  data?: {
-    status?: string;
-    code?: string;
-    message?: string;
-    error?: string | { message?: string };
-    result?: {
-      kind?: string;
-      toolName?: string;
-      output?: unknown;
-      error?: string | { message?: string };
-    };
-    // Possible carriers of requested tool calls on actions.requested. The exact
-    // field isn't documented, so requestsFinalize scans all three defensively.
-    actions?: Array<{ toolName?: string; name?: string }>;
-    toolCalls?: Array<{ toolName?: string; name?: string }>;
-    requests?: Array<{ toolName?: string; name?: string }>;
-  };
-};

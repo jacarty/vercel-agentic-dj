@@ -47,9 +47,9 @@ Browser (PKCE + Web Playback SDK, or guest with no token)
 - **Auth:** Spotify PKCE (browser); Vercel OIDC (Eve internal); user token forwarded on build via `x-spotify-user-token`
 - **API:** `/api/show`, `/api/exclusions` (legacy/unused path), `/eve/v1/*`
 - **Compute:** Vercel Functions + Fluid Compute (`maxDuration=300` on show route)
-- **Agent:** Eve 0.11.6, Claude Haiku 4.5 via Vercel AI Gateway
+- **Agent:** Eve 1.21.0, Claude Haiku 4.5 via Vercel AI Gateway
 - **Persistence:** Browser `localStorage` (shows); dev-only `shows.jsonl` from `finalize_show`
-- **CI/CD:** Vercel Git deploy; GitHub Actions runs lint and the unit tests on every PR and push to `main` (`.github/workflows/ci.yml`)
+- **CI/CD:** Vercel Git deploy; GitHub Actions runs lint, a type check and the unit tests on every PR and push to `main` (`.github/workflows/ci.yml`)
 
 ---
 
@@ -127,6 +127,14 @@ Browser sends `x-spotify-user-token` on every build. Route validates via Spotify
 ### Exclusion flow
 
 Active path: UI toggle → token forwarded to Eve → `search_tracks` flags Liked Songs / top tracks per candidate. The `/api/exclusions` route and `exclusion-store.ts` exist but are not wired into the current build flow.
+
+### Reading eve's session stream
+
+`lib/eve-stream.ts` turns eve's session stream (stream version 27) into build phases and the finished show; the show route only does the HTTP. Three things to know before changing either:
+
+- A tool call is two events. `call.requested` names the tool; `call.settled` carries only the call's id, outcome and output. The walker pairs them by id.
+- eve ends every stream read after about a minute and sends `{"$eve":"stream.lease-ended"}`. `followStream` reconnects with `startIndex` set to its cursor, the number of the next stored line. Fact lines and plain progress lines are stored; any line with `$eve` is transport and is not, except a position record, which sets the cursor. A build longer than a minute depends on this.
+- A reader keyed on event names that eve has renamed compiles and then matches nothing. `lib/eve-stream.test.ts` replays a recorded stream (`lib/fixtures/eve-stream-v27.ndjson`) to catch that. After an eve upgrade, record a new stream and run it.
 
 ### Eve channel
 

@@ -36,12 +36,12 @@ export default doc.briefs.map((row) =>
       turn.expectOk();
 
       // ── Run-level ──
-      t.completed();
+      t.succeeded();
       t.calledTool("search_tracks");
-      t.calledTool("finalize_show", { isError: false });
-      t.noFailedActions().soft();
-      t.loadedSkill("build_energy_arc").soft();
-      t.loadedSkill("write_dj_patter").soft();
+      t.calledTool("finalize_show", { status: "completed" });
+      t.noFailedCalls().soft();
+      t.calledSkill("build_energy_arc").soft();
+      t.calledSkill("write_dj_patter").soft();
       t.maxToolCalls(row.count * 5).soft();
 
       const show = extractShow(turn.toolCalls);
@@ -60,18 +60,16 @@ export default doc.briefs.map((row) =>
       if (dead !== null) t.check(dead, equals(0));
 
       // ── LLM-as-judge (soft, tracked; gated only under --strict) ──
-      t.judge.autoevals
-        .closedQA(
-          "The tracklist matches the mood, genre, era and occasion described in the request, and forms a coherent set rather than loose keyword matches.",
-          { on: summariseShowForJudge(row.brief, show) },
-        )
+      t.judge(
+        "The tracklist matches the mood, genre, era and occasion described in the request, and forms a coherent set rather than loose keyword matches.",
+        { on: summariseShowForJudge(row.brief, show) },
+      )
         .atLeast(0.7);
 
-      t.judge.autoevals
-        .closedQA(
-          "Each DJ intro is written in the show's stated persona, reads as plausibly about its track, and invents no specific unverifiable facts (chart positions, dates, quotes).",
-          { on: summariseIntros(show) },
-        )
+      t.judge(
+        "Each DJ intro is written in the show's stated persona, reads as plausibly about its track, and invents no specific unverifiable facts (chart positions, dates, quotes).",
+        { on: summariseIntros(show) },
+      )
         .atLeast(0.6);
     },
   }),

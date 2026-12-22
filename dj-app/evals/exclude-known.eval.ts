@@ -56,15 +56,14 @@ export default defineEval({
       `library anchors: ${taste.anchors.map((a) => `${a.artist} — ${a.name}`).join("; ")}`,
     );
 
-    const turn = await t.send({
-      message,
+    const turn = await t.send(message, {
       headers: { [USER_TOKEN_HEADER]: userToken },
     });
     turn.expectOk();
 
-    t.completed();
+    t.succeeded();
     t.calledTool("search_tracks");
-    t.calledTool("finalize_show", { isError: false });
+    t.calledTool("finalize_show", { status: "completed" });
 
     const excluded = excludedUrisFromSearchCalls(turn.toolCalls);
     if (excluded.size === 0) {

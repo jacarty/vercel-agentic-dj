@@ -26,7 +26,7 @@ export default function Callback() {
     () => null,
   );
   const error =
-    (search === null ? null : queryError(search)) ?? exchangeError;
+    exchangeError ?? (search === null ? null : queryError(search));
 
   useEffect(() => {
     // React StrictMode runs effects twice in dev. The auth code and PKCE

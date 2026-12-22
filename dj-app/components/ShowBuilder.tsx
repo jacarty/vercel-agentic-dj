@@ -86,14 +86,15 @@ export default function ShowBuilder({ onShow, connected, hasShow = false }: Prop
     }
   }
 
-  // Open while a build runs; closed once a show is there and nothing is
-  // building. Applied only when either input changes, so the listener's own
+  // Opened when a build starts; closed once a show is there and nothing is
+  // building. Applied only when an input changes, so the listener's own
   // toggling in between is kept.
   const [seen, setSeen] = useState({ hasShow, status });
   if (seen.hasShow !== hasShow || seen.status !== status) {
     setSeen({ hasShow, status });
-    if (status === "loading") setExpanded(true);
-    else if (hasShow) setExpanded(false);
+    if (status === "loading") {
+      if (seen.status !== status) setExpanded(true);
+    } else if (hasShow) setExpanded(false);
   }
 
   function persistActive(id: string) {

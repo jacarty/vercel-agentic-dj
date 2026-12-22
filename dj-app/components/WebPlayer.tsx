@@ -87,12 +87,15 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
 
       player.addListener("ready", ({ device_id }) => {
         if (generation !== sdkGenerationRef.current) return;
-        setSdkDeviceId(device_id);
         // Follow the browser SDK device until the listener picks one
         // explicitly. After a remount the SDK registers a new device id;
         // without this, a stale selectedDeviceId from the device list causes
-        // "Device not found" on play.
-        if (!userPickedRef.current) setSelectedDeviceId(device_id);
+        // "Device not found" on play. Only for a new id: "ready" can fire
+        // again for the same device, and that must not move the selection.
+        if (!userPickedRef.current && device_id !== sdkDeviceIdRef.current) {
+          setSelectedDeviceId(device_id);
+        }
+        setSdkDeviceId(device_id);
         setStatus("Ready");
       });
       player.addListener("not_ready", () => setStatus("Browser device offline"));
@@ -477,6 +480,9 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
           onChange={(e) => {
             setSelectedDeviceId(e.target.value || null);
             setUserPicked(true);
+            // Straight away, not on the next commit: the SDK's "ready" event
+            // reads this and must not undo a pick made a moment before it.
+            userPickedRef.current = true;
           }}
           className="rounded-card border border-border bg-bg-alt px-2 py-1 text-fg outline-none transition-colors focus:border-mint-dim"
         >

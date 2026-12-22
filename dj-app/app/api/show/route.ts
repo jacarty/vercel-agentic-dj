@@ -11,6 +11,7 @@ import {
 } from "@/lib/spotify-library";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { checkRateLimit } from "@vercel/firewall";
+import { rateLimitResult } from "@/lib/rate-limit";
 import { createHash } from "node:crypto";
 
 // Runs server-side. eve is mounted in this same Next.js app via withEve, so the
@@ -143,21 +144,6 @@ function hashIp(ip: string): string {
   return createHash("sha256").update(ip).digest("hex").slice(0, 16);
 }
 
-async function isRateLimited(
-  req: Request,
-  rateLimitId: string,
-  rateLimitKey: string,
-): Promise<boolean> {
-  try {
-    const { rateLimited } = await checkRateLimit(rateLimitId, {
-      request: req,
-      rateLimitKey,
-    });
-    return rateLimited;
-  } catch {
-    return false;
-  }
-}
 
 // Three ways to drive this route: a brief, a surprise-me seed from Liked Songs,
 // or re-attach to an existing session whose stream the browser dropped.
@@ -306,20 +292,26 @@ export async function POST(req: Request) {
       caller.actor === "guest" ? caller.rateLimitKey : caller.userId;
     const rateLimitId =
       caller.actor === "guest" ? GUEST_RATE_LIMIT_ID : RATE_LIMIT_ID;
-    if (await isRateLimited(req, rateLimitId, rateLimitKey)) {
+    const limit = await rateLimitResult(() =>
+      checkRateLimit(rateLimitId, { request: req, rateLimitKey }),
+    );
+    if (limit !== "allowed") {
+      // A check that gave no answer refuses the build, as a limit does.
+      const limited = limit === "limited";
       logBuildEvent({
         event: "build_rejected",
-        outcome: "rate_limit",
+        outcome: limited ? "rate_limit" : "rate_limit_unavailable",
         actor: caller.actor,
         userId: caller.actor === "spotify" ? caller.userId : undefined,
         brief: mode.kind === "fresh" ? mode.brief : undefined,
       });
       return Response.json(
         {
-          error:
-            "You've reached the build limit for now — give it a little while and try again.",
+          error: limited
+            ? "You've reached the build limit for now — give it a little while and try again."
+            : "Show builds are unavailable right now — please try again in a few minutes.",
         },
-        { status: 429 },
+        { status: limited ? 429 : 503 },
       );
     }
   }

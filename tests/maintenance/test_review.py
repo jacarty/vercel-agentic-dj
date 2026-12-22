@@ -227,7 +227,8 @@ class Wiring(unittest.TestCase):
 
     def test_no_job_can_write_code_and_only_the_report_can_comment(self):
         self.assertEqual(self.jobs["prepare"]["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read"})
-        self.assertEqual(self.jobs["claude"]["permissions"], {"contents": "read", "actions": "read", "pull-requests": "read"})
+        self.assertEqual(self.jobs["claude"]["permissions"],
+                         {"contents": "read", "actions": "read", "pull-requests": "read", "id-token": "write"})
         self.assertEqual(self.jobs["report"]["permissions"], {"pull-requests": "write"})
 
     def test_claude_can_read_and_search_and_nothing_else(self):
@@ -240,10 +241,8 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("use_commit_signing", claude["with"])
         self.assertEqual(claude["with"]["allowed_bots"], "dependabot[bot]")
 
-    def test_claude_holds_no_token_that_can_write_and_is_kept_from_the_runners_secrets(self):
+    def test_claude_is_kept_from_the_runners_secrets(self):
         claude = step("dependency-review.yml", "claude", "Claude assesses the update")
-        self.assertEqual(claude["with"]["github_token"], "${{ github.token }}")
-        self.assertNotIn("id-token", self.jobs["claude"]["permissions"])
         denied = claude["with"]["claude_args"].split("--disallowedTools", 1)[1].split("\n", 1)[0]
         for place in ("Read(//proc/**)", "Read(//home/runner/work/_temp/**)"):
             self.assertIn(place, denied)

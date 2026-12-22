@@ -39,7 +39,7 @@ Below version 1.0 a package may break things in a minor release, so a new 0.x ve
 2. **The gate then holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which version step and why. Red here means "held for you", not "broken".
 3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of three recommendations: looks safe to merge, look closer, or do not merge.
 
-The assessment is advice. Claude can read and search the repository and nothing else: it cannot edit, commit, run commands or use the network, and its job holds no token that can write.
+The assessment is advice. Claude can read and search the repository and nothing else: it cannot edit, commit, run commands or use the network.
 
 The fix loop does not run on these updates. If one fails its tests, the assessment says so and includes the end of the failed log; whether to fix it is yours. Passing tests and a "looks safe" are evidence, not proof, so read what it flags. Then merge the pull request yourself, or close it.
 

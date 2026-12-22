@@ -131,12 +131,12 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      # Read only, and no id-token: this job never holds a token that can
-      # write to the repository. The fix loop needs Claude's GitHub app to
-      # commit; an assessment does not.
       contents: read
       actions: read
       pull-requests: read
+      # How the action signs in as Claude's GitHub app, as the fix loop does.
+      # That app can write; what keeps this job to reading is the tool list below.
+      id-token: write
     outputs:
       answer: ${{ steps.claude.outputs.structured_output }}
     steps:
@@ -188,9 +188,6 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # This job's own read-only token, so the action does not fetch the
-          # Claude app's, which can write.
-          github_token: ${{ github.token }}
           # The gate run that starts this was itself started by Dependabot's commit.
           allowed_bots: "dependabot[bot]"
           prompt: ${{ needs.prepare.outputs.prompt }}

@@ -506,11 +506,11 @@ class Repair(unittest.TestCase):
         condition = " ".join(self.jobs["prepare"]["if"].split())
         self.assertEqual(condition, "github.run_attempt == 1 && (github.event_name == 'workflow_run' || "
                          "(github.event.issue.pull_request && contains(github.event.comment.body, '@claude') && "
-                         "github.event.comment.user.login == github.repository_owner))")
+                         "github.event.comment.author_association == 'OWNER'))")
 
     def test_runs_one_at_a_time_and_is_never_cut_short(self):
         self.assertEqual(self.wf["concurrency"], {
-            "group": "dependency-repair-${{ (github.event_name == 'issue_comment' && !(contains(github.event.comment.body, '@claude') && github.event.comment.user.login == github.repository_owner)) && github.run_id || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.event.issue.number }}",
+            "group": "dependency-repair-${{ (github.event_name == 'issue_comment' && !(contains(github.event.comment.body, '@claude') && github.event.comment.author_association == 'OWNER')) && github.run_id || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.event.issue.number }}",
             "cancel-in-progress": False})
 
     def test_only_claudes_step_is_given_its_sign_in(self):
@@ -530,7 +530,10 @@ class Repair(unittest.TestCase):
     def test_claude_runs_only_when_the_first_job_says_so(self):
         self.assertEqual(self.jobs["claude"]["needs"], "prepare")
         # Never on a re-run, which would skip the job that counts attempts.
-        self.assertEqual(self.jobs["claude"]["if"], "needs.prepare.outputs.go == 'true' && github.run_attempt == 1")
+        # A comment starts Claude only for the repository's owner, checked on this job too.
+        self.assertEqual(" ".join(self.jobs["claude"]["if"].split()),
+                         "needs.prepare.outputs.go == 'true' && github.run_attempt == 1 && "
+                         "(github.event_name != 'issue_comment' || github.event.comment.author_association == 'OWNER')")
         self.assertEqual(self.jobs["report"]["if"],
                          "always() && needs.prepare.outputs.go == 'true' && github.run_attempt == 1")
 

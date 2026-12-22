@@ -193,6 +193,7 @@ main                    ← production; protected
 - **Spotify:** Register prod redirect URI; maintain dashboard allowlist in Development mode
 - **WAF:** Rate-limit rule ID `dj-build`, keyed on Spotify user id
 - **AI Gateway:** Budget and rate limits configured in Vercel dashboard; OIDC auth in production (no API key in repo)
+- **Deployment Protection:** previews are behind Vercel Authentication. The show route calls its own agent over HTTP, so it sends `x-vercel-protection-bypass` on that call. Protection Bypass for Automation must stay on for the `dj` project; Vercel then sets `VERCEL_AUTOMATION_BYPASS_SECRET` on every deployment. Without it a preview loads but cannot build a show
 
 ---
 

@@ -454,10 +454,43 @@ type BuildContext = {
   brief?: string;
 };
 
-// OIDC bearer for the internal hop, applied to every eve call. Omitted in local
-// dev, where eve admits the loopback call via localDev().
-function oidcHeaders(oidcToken: string | null): Record<string, string> {
-  return oidcToken ? { authorization: `Bearer ${oidcToken}` } : {};
+// Headers for the internal hop, applied to every eve call.
+//
+// The OIDC bearer is how eve knows the caller. It is omitted in local dev,
+// where eve admits the loopback call via localDev().
+//
+// The bypass header gets the call past Vercel's Deployment Protection, which
+// sits in front of a protected deployment (every preview) and would otherwise
+// answer this server-to-itself request with a 401. Vercel sets the secret on
+// each deployment once Protection Bypass for Automation is on for the project.
+// It is sent only to this deployment's own addresses, never to a host taken
+// on trust from a request header.
+function hopHeaders(
+  oidcToken: string | null,
+  agentBase: string,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (oidcToken) headers.authorization = `Bearer ${oidcToken}`;
+  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  if (bypass && isOwnDeployment(agentBase)) {
+    headers["x-vercel-protection-bypass"] = bypass;
+  }
+  return headers;
+}
+
+// True when `origin` is one of the addresses Vercel gave this deployment.
+function isOwnDeployment(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  return [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ].some((own) => !!own && own === host);
 }
 
 async function runBuild(
@@ -476,7 +509,7 @@ async function runBuild(
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...oidcHeaders(auth.oidcToken),
+      ...hopHeaders(auth.oidcToken, agentBase),
       ...(auth.spotifyToken ? { [USER_TOKEN_HEADER]: auth.spotifyToken } : {}),
     },
     body: JSON.stringify({ message: brief }),
@@ -497,7 +530,7 @@ async function runBuild(
   // 2 + 3. Attach to the session's event stream from the start and walk it.
   await attachAndWalk(
     `${agentBase}/eve/v1/session/${sessionId}/stream`,
-    oidcHeaders(auth.oidcToken),
+    hopHeaders(auth.oidcToken, agentBase),
     signal,
     emit,
     ctx,
@@ -530,7 +563,7 @@ async function runResume(
   // and follows it to completion.
   await attachAndWalk(
     `${agentBase}/eve/v1/session/${encodeURIComponent(sessionId)}/stream`,
-    oidcHeaders(oidcToken),
+    hopHeaders(oidcToken, agentBase),
     signal,
     emit,
     ctx,

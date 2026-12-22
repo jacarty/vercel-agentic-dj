@@ -1,17 +1,27 @@
-// What a rate-limit check decided. "unavailable" means the check itself
-// failed, so there is no answer: the caller refuses, as it would a limit.
+// What a rate-limit check decided. "unavailable" means there is no usable
+// answer: the check failed, its rule is not configured, or its reply was not
+// one this code knows. The caller refuses, as it would a limit.
 export type RateLimitResult = "allowed" | "limited" | "unavailable";
 
+type CheckReply = { rateLimited?: unknown; error?: unknown } | null | undefined;
+
 export async function rateLimitResult(
-  check: () => Promise<{ rateLimited: boolean }>,
+  check: () => Promise<CheckReply>,
 ): Promise<RateLimitResult> {
   try {
-    const { rateLimited } = await check();
-    return rateLimited ? "limited" : "allowed";
+    const reply = await check();
+    if (reply?.error === "not-found") {
+      console.error("rate limit check: rule not configured");
+      return "unavailable";
+    }
+    if (reply?.rateLimited === true) return "limited";
+    if (reply?.rateLimited === false) return "allowed";
+    console.error("rate limit check: no usable answer");
+    return "unavailable";
   } catch (error) {
     console.error(
       "rate limit check failed:",
-      error instanceof Error ? error.message : String(error),
+      error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 200) : typeof error,
     );
     return "unavailable";
   }

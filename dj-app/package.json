@@ -22,9 +22,9 @@
     "@vercel/oidc": "^3.7.1",
     "ai": "7.1.15",
     "eve": "1.21.0",
-    "next": "16.2.9",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -34,8 +34,8 @@
     "@types/react-dom": "^19",
     "@types/spotify-web-playback-sdk": "^0.1.19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.9",
-    "microsandbox": "^0.5.7",
+    "eslint-config-next": "16.5.3",
+    "microsandbox": "^0.8.7",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

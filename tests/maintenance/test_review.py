@@ -10,6 +10,7 @@ Run from the repository root:
 import json
 import os
 import shutil
+import subprocess
 import unittest
 
 from harness import FAIL, ROOT, GitHub, Text, request_failed, step, load_yaml, WORKFLOWS
@@ -90,6 +91,18 @@ class Decide(unittest.TestCase):
         status, go, out = self.decide(policy=ON + "  release: true\n", commits=fixed)
         self.assertEqual((status, go), (0, "true"), out)
         self.assertEqual(self.gh.outputs["release"], "false")
+
+    def test_how_to_install_the_packages_comes_from_the_policy(self):
+        self.decide()
+        self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), (".", ""))
+        self.decide(policy=ON + "  install:\n    in: app/web\n    run: npm ci --ignore-scripts\n")
+        self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), ("app/web", "npm ci --ignore-scripts"))
+
+    def test_an_install_folder_outside_the_repository_or_a_command_of_many_lines_stops_it(self):
+        for install in ("in: ../elsewhere\n    run: x", "in: /etc\n    run: x", "in: a b\n    run: x",
+                        'in: app\n    run: "one\\ntwo"'):
+            with self.subTest(install):
+                self.assertNotAsked("could not be read", policy=ON + f"  install:\n    {install}\n")
 
     def test_how_the_tests_ended_is_passed_on(self):
         for the_jobs, expected in ((jobs(tests="failure"), "failure"), (jobs(tests=None), "failure"),
@@ -261,6 +274,101 @@ class Report(unittest.TestCase):
     def test_a_long_assessment_is_cut_short(self):
         note = self.report(answer={"recommendation": "merge", "summary": "x" * 9000})
         self.assertLess(len(note), 3600)
+
+
+class Install(unittest.TestCase):
+    """The update's packages are put in place for Claude to read, by the
+    policy's command, in both workflows."""
+
+    STEPS = (("dependency-review.yml", ".review-context"), ("dependency-repair.yml", ".repair-context"))
+
+    def install(self, workflow, context, run, folder="app"):
+        gh = GitHub(self)
+        os.makedirs(os.path.join(gh.dir, context))
+        os.makedirs(os.path.join(gh.dir, "app"))
+        status, out = gh.run(step(workflow, "claude", "Install the update's packages, for reading only"),
+                             INSTALL_IN=folder, INSTALL_RUN=run)
+        with open(os.path.join(gh.dir, context, "packages.txt")) as f:
+            return status, out, f.read(), gh.dir
+
+    def test_the_command_runs_in_the_folder_and_claude_is_told_where(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                status, out, note, folder = self.install(workflow, context, "pwd > where.txt")
+                self.assertEqual(status, 0, out)
+                self.assertIn("are installed under app", note)
+                with open(os.path.join(folder, "app", "where.txt")) as f:
+                    self.assertTrue(f.read().strip().endswith("/app"))
+
+    def test_a_failed_install_does_not_stop_the_job_and_claude_is_told(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                status, out, note, _ = self.install(workflow, context, "echo broken >&2; exit 3")
+                self.assertEqual(status, 0, out)
+                self.assertIn("could not be installed", note)
+                self.assertIn("broken", out)
+
+    def test_with_no_command_nothing_is_installed_and_claude_is_told(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                status, out, note, _ = self.install(workflow, context, "")
+                self.assertEqual(status, 0, out)
+                self.assertIn("are not installed", note)
+
+    def test_the_install_is_given_no_secret_and_comes_before_claude(self):
+        for workflow, _ in self.STEPS:
+            with self.subTest(workflow):
+                steps = load_yaml(os.path.join(WORKFLOWS, workflow))["jobs"]["claude"]["steps"]
+                names = [s.get("name") for s in steps]
+                at = names.index("Install the update's packages, for reading only")
+                self.assertLess(at, [i for i, s in enumerate(steps) if "claude-code-action" in s.get("uses", "")][0])
+                self.assertEqual(steps[at]["env"], {"INSTALL_IN": "${{ needs.prepare.outputs.install_in }}",
+                                                    "INSTALL_RUN": "${{ needs.prepare.outputs.install_run }}"})
+                self.assertNotIn("secrets.", json.dumps(steps[at]))
+                self.assertNotIn("github.token", json.dumps(steps[at]))
+
+    def test_nothing_of_the_updates_can_run_through_a_hook(self):
+        """With packages installed, a hook that lints after an edit would run them beside Claude's sign-in."""
+        for workflow, _ in self.STEPS:
+            with self.subTest(workflow):
+                steps = load_yaml(os.path.join(WORKFLOWS, workflow))["jobs"]["claude"]["steps"]
+                names = [s.get("name") for s in steps]
+                claude = [i for i, s in enumerate(steps) if "claude-code-action" in s.get("uses", "")][0]
+                out = names.index("Leave out the repository's own Claude settings and hooks")
+                self.assertLess(names.index("Install the update's packages, for reading only"), out)
+                self.assertEqual(out, claude - 1)
+                self.assertEqual(steps[out]["run"], "rm -rf -- .claude .mcp.json")
+                self.assertIn("""--settings '{"disableAllHooks":true}'""", steps[claude]["with"]["claude_args"])
+
+    def test_a_packages_own_instructions_for_claude_are_removed_but_the_repositorys_are_kept(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                gh = GitHub(self)
+                os.makedirs(os.path.join(gh.dir, context))
+                os.makedirs(os.path.join(gh.dir, "app"))
+                with open(os.path.join(gh.dir, "AGENTS.md"), "w") as f:
+                    f.write("ours")
+                for command in (["git", "init", "-q"], ["git", "add", "AGENTS.md"]):
+                    subprocess.run(command, cwd=gh.dir, check=True)
+                plant = ("mkdir -p node_modules/x/.claude node_modules/x/deep && echo hi > node_modules/x/CLAUDE.md && "
+                         "echo hi > node_modules/x/deep/AGENTS.md && echo '{}' > node_modules/x/.mcp.json && "
+                         "echo '{}' > node_modules/x/.claude/settings.json && echo code > node_modules/x/index.js")
+                status, out = gh.run(step(workflow, "claude", "Install the update's packages, for reading only"),
+                                     INSTALL_IN="app", INSTALL_RUN=plant)
+                self.assertEqual(status, 0, out)
+                package = os.path.join(gh.dir, "app", "node_modules", "x")
+                self.assertEqual(sorted(os.listdir(package)), ["deep", "index.js"])
+                self.assertEqual(os.listdir(os.path.join(package, "deep")), [])
+                self.assertTrue(os.path.exists(os.path.join(gh.dir, "AGENTS.md")))
+
+    def test_claude_is_given_this_repositorys_own_ci_result(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                steps = load_yaml(os.path.join(WORKFLOWS, workflow))["jobs"]["claude"]["steps"]
+                (collect,) = [s for s in steps if s.get("name", "").startswith("Collect")]
+                self.assertIn(f"> {context}/ci.txt", collect["run"])
+                self.assertIn("event=pull_request&", collect["run"])
+                self.assertIn("maintenance-ci.yml", collect["run"])
 
 
 class Wiring(unittest.TestCase):

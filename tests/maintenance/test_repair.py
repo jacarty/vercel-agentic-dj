@@ -206,6 +206,13 @@ class Decide(unittest.TestCase):
     def test_not_called_when_the_rules_held_the_update(self):
         self.assertNotCalled("the fixed rules held the update", gate="failure", the_jobs=jobs(rules="failure"))
 
+    def test_how_to_install_the_packages_comes_from_the_policys_review_block(self):
+        status, go, out = self.decide()
+        self.assertEqual((status, go), (0, "true"), out)
+        self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), (".", ""))
+        self.decide(policy=POLICY + "review:\n  install:\n    in: app\n    run: npm ci --ignore-scripts\n")
+        self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), ("app", "npm ci --ignore-scripts"))
+
     def test_called_for_an_update_held_for_review_that_fails_its_tests(self):
         """A major or new 0.x version that fails is fixed like any other; a person still merges it."""
         status, go, out = self.decide(gate="failure", the_jobs=held_for_review("failure"))

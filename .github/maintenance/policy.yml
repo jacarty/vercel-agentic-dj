@@ -73,9 +73,17 @@ sites:
 # release: false holds every such update for you to merge. true releases one
 # by itself when its preview tests passed and the assessment says it looks
 # safe; nobody reads it first. One that Claude has fixed is always yours.
+# install: how the update's packages are put in place for Claude to read, so
+# it can see how they use each other and read the changelogs they ship. Run
+# in that folder, on the update's branch, before Claude starts (and before a
+# fix). It must not run the packages' own install scripts. Leave it out and
+# Claude sees only this repository's own files.
 review:
   assess: claude
   release: false
+  install:
+    in: dj-app
+    run: npm ci --ignore-scripts
 
 # The fix loop. When an update fails its preview tests, Claude is asked for a
 # fix (workflows/dependency-repair.yml). paths: the only files a fix may

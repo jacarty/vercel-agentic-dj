@@ -53,6 +53,8 @@ jobs:
       base_sha: ${{ steps.decide.outputs.base_sha }}
       tests: ${{ steps.decide.outputs.tests }}
       release: ${{ steps.decide.outputs.release }}
+      install_in: ${{ steps.decide.outputs.install_in }}
+      install_run: ${{ steps.decide.outputs.install_run }}
       prompt: ${{ steps.decide.outputs.prompt }}
     steps:
       - name: Check out the policy and the prompt
@@ -84,13 +86,24 @@ jobs:
           settings=$(ruby -ryaml -e '
             review = YAML.safe_load(File.read(ARGV[0]))["review"]
             puts(!review.nil?)
-            puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) ||
+            puts(review.is_a?(Hash) && review["release"] == true)
+            install = review.is_a?(Hash) && review["install"].is_a?(Hash) ? review["install"] : {}
+            folder = install.fetch("in", ".").to_s
+            command = install["run"].to_s
+            raise "review.install must be a mapping with in and run" unless review.nil? || !review.is_a?(Hash) || review["install"].nil? || review["install"].is_a?(Hash)
+            raise "review.install.run must be one line of text" unless install["run"].nil? || (install["run"].is_a?(String) && !command.match?(/[\r\n]/))
+            raise "review.install.in is not a folder in this repository" unless folder == "." || folder.match?(%r{\A[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\z})
+            puts folder
+            puts command' .github/maintenance/policy.yml) ||
             stop "the policy could not be read."
           on=$(sed -n 1p <<< "$settings")
           # Whether an update that looks safe is released, or held for a
           # person. One that carries a fix of Claude's is always held; that is
           # decided further down, once the pull request is known.
           release=$(sed -n 2p <<< "$settings")
+          # Where and how the update's packages are installed for Claude to read.
+          install_in=$(sed -n 3p <<< "$settings")
+          install_run=$(sed -n 4p <<< "$settings")
           [ "$on" = true ] || stop "the policy has no review block, so assessments are off."
 
           [ "$RUN_EVENT" = pull_request_target ] || stop "that run of the gate was not for a pull request."
@@ -134,6 +147,8 @@ jobs:
             echo "base_sha=$(pull .base.sha)"
             echo "tests=$tests"
             echo "release=$release"
+            echo "install_in=$install_in"
+            echo "install_run=$install_run"
             echo "prompt<<$delimiter"
             cat .github/maintenance/review-prompt.md
             echo "$delimiter"
@@ -187,8 +202,8 @@ jobs:
           [ -s .review-context/reasons.txt ] || echo "A major or new 0.x version (the gate's own reasons could not be read)." > .review-context/reasons.txt
           {
             case "$TESTS" in
-              success) echo "The smoke tests ran against this update's preview deployment and passed." ;;
-              failure) echo "The smoke tests ran against this update's preview deployment and FAILED. The end of the failed log follows." ;;
+              success) echo "This update built and deployed as a preview, so it builds. The smoke tests ran against that preview and passed." ;;
+              failure) echo "This update built and deployed as a preview. The smoke tests ran against that preview and FAILED. The end of the failed log follows." ;;
               *) echo "The smoke tests did not run against this update ($TESTS): no preview was tested." ;;
             esac
             if [ "$TESTS" = failure ]; then
@@ -197,6 +212,66 @@ jobs:
               { gh run view "$RUN" --log-failed || true; } | awk -F'\t' '$1 == "smoke / preview"' | tail -n 200
             fi
           } > .review-context/tests.txt
+          # This repository's own checks on the commit (lint, types, unit
+          # tests: whatever its CI runs), by each workflow's newest run. The
+          # pipeline's own checks are left out.
+          {
+            echo "This repository's own CI on this commit:"
+            gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" --jq '
+              [.workflow_runs[] | select((.path // "") | endswith("/maintenance-ci.yml") | not)]
+              | group_by(.workflow_id) | map(max_by(.created_at))
+              | .[] | "\(.id) \(if .status != "completed" then "running" else (.conclusion // "none") end) \(.name | gsub("[^A-Za-z0-9 ._()/-]"; " "))"' > "$RUNNER_TEMP/ci.txt" ||
+              echo "0 unread unread" > "$RUNNER_TEMP/ci.txt"
+            [ -s "$RUNNER_TEMP/ci.txt" ] || echo "- No CI run was found for it. Treat CI as not passed."
+            while read -r id result name; do
+              [[ "$id" =~ ^[0-9]+$ ]] || continue
+              if [ "$result" = unread ]; then echo "- CI's result could not be read. Treat CI as not passed."; continue; fi
+              case "$result" in
+                success) echo "- $name: passed." ;;
+                running) echo "- $name: had not finished when this was written." ;;
+                failure)
+                  echo "- $name: FAILED. The end of its log:"
+                  { gh run view "$id" --log-failed < /dev/null || true; } | tail -n 80 | cut -f3- | sed 's/^/    /'
+                  ;;
+                *) echo "- $name: ended \"$result\"." ;;
+              esac
+            done < "$RUNNER_TEMP/ci.txt"
+          } > .review-context/ci.txt
+
+      # The update's packages, as files for Claude to read: how they use each
+      # other, and the changelogs most of them ship. The command is the
+      # policy's, from the default branch, and must not run the packages' own
+      # install scripts. This step is given no secret.
+      - name: Install the update's packages, for reading only
+        env:
+          INSTALL_IN: ${{ needs.prepare.outputs.install_in }}
+          INSTALL_RUN: ${{ needs.prepare.outputs.install_run }}
+        run: |
+          note=.review-context/packages.txt
+          if [ -z "$INSTALL_RUN" ]; then
+            echo "The update's packages are not installed: the policy names no install command." > "$note"
+            exit 0
+          fi
+          if (cd -- "$INSTALL_IN" && timeout 600 bash -c "$INSTALL_RUN") > "$RUNNER_TEMP/install.log" 2>&1; then
+            echo "The update's packages are installed under $INSTALL_IN, with: $INSTALL_RUN. Searches skip folders the repository ignores, so name the packages' folder in the path you search." > "$note"
+            # A package must not be able to hand Claude instructions or
+            # settings: remove any such file that is not this repository's own.
+            find . \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name AGENTS.md -o -name .mcp.json -o -name .claude \) -not -path './.git/*' -prune -print0 |
+              while IFS= read -r -d '' found; do
+                [ -n "$(git ls-files -- "$found" | head -n 1)" ] || rm -rf -- "$found"
+              done
+          else
+            tail -n 20 "$RUNNER_TEMP/install.log"
+            echo "The update's packages could not be installed, so they cannot be read." > "$note"
+          fi
+
+      # Claude here works by this workflow's rules alone. The repository's
+      # own Claude settings are for a person's machine: among them a hook that
+      # lints a file after an edit, which would run the update's packages
+      # with Claude's sign-in in reach. They are removed from this checkout,
+      # and hooks are switched off in Claude's own arguments as well.
+      - name: Leave out the repository's own Claude settings and hooks
+        run: rm -rf -- .claude .mcp.json
 
       - name: Claude assesses the update
         id: claude
@@ -216,6 +291,7 @@ jobs:
           # writes is posted in public.
           claude_args: |
             --permission-mode default
+            --settings '{"disableAllHooks":true}'
             --max-turns 40
             --allowedTools "Read,Grep,Glob"
             --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details,Read(//proc/**),Read(//sys/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"

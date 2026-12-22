@@ -58,6 +58,9 @@ sites:
 review:
   assess: claude
   release: false
+  install:
+    in: app
+    run: npm ci --ignore-scripts
 
 repair:
   paths:

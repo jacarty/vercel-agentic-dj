@@ -75,6 +75,15 @@ class Rearm(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertEqual(self.reruns(), ["run rerun 1 --failed", "run rerun 2"])
 
+    def test_an_update_held_for_review_is_not_tested_again_every_day(self):
+        """Its needs-review job failed too, so it is not the final job alone: a person decides, not a repeat."""
+        review = {"jobs": FROZEN["jobs"][:2] + [{"name": "smoke / preview", "conclusion": "success"},
+                                                 {"name": "needs-review", "conclusion": "failure"}] + FROZEN["jobs"][2:]}
+        status, out = self.rearm(gate_jobs=review)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.reruns(), [])
+        self.assertIn("held by its own checks", out)
+
     def test_nothing_is_touched_while_releases_are_frozen(self):
         status, out = self.rearm(frozen=[{"number": 5}])
         self.assertEqual(status, 0, out)

@@ -190,6 +190,12 @@ class Decide(unittest.TestCase):
     def test_not_called_when_the_rules_held_the_update(self):
         self.assertNotCalled("the fixed rules held the update", gate="failure", the_jobs=jobs(rules="failure"))
 
+    def test_not_called_for_an_update_held_for_review(self):
+        """A major or new 0.x version is a person's to decide, even when its tests fail."""
+        held = jobs(tests="failure")
+        held["jobs"].insert(-1, {"name": "needs-review", "conclusion": "failure"})
+        self.assertNotCalled("held for review", gate="failure", the_jobs=held)
+
     def test_not_called_when_the_gate_held_it_before_any_test(self):
         self.assertNotCalled("before any test", gate="failure", the_jobs=jobs(scope="failure", rules="skipped"))
 
@@ -427,6 +433,14 @@ class Report(unittest.TestCase):
         note = self.report(answer={"fixed": True, "summary": marker})
         self.assertNotIn("dependency-repair:attempt", note)
         self.assertNotIn("dependency-repair:told", note)
+
+    def test_a_note_cannot_be_pieced_together_around_what_is_removed(self):
+        for text in (f"dependency-repair<!--:told:{SHA}", f"dependency-repair<:attempt:{SHA}",
+                     f"dependency-review<!--:assessed:{SHA}"):
+            with self.subTest(text):
+                note = self.report(answer={"fixed": True, "summary": text})
+                for marker in ("dependency-repair:told", "dependency-repair:attempt", "dependency-review:assessed"):
+                    self.assertNotIn(marker, note)
 
     def test_no_fix_is_left_for_the_owner(self):
         note = self.report(answer={"fixed": False, "summary": "It looks like an outage."}, head=SHA)

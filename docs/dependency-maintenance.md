@@ -25,11 +25,29 @@ Sign-in is not tested. Spotify sign-in needs a real account in a browser.
 
 ## What never merges by itself
 
-- A major version, or a new 0.x version.
+- A major version, or a new 0.x version. These are reviewed (below).
 - An update that changes anything but `dj-app/package.json` and `dj-app/package-lock.json`. Updates to GitHub Actions and to the smoke tests' own packages are always held.
 - An update Dependabot does not describe, or one that anyone else has pushed to.
 - A security update whose pull request is less than 3 days old. It waits, and a daily job looks again.
 - Any update that Claude has fixed.
+
+## A major or new 0.x version: reviewed, then yours
+
+Below version 1.0 a package may break things in a minor release, so a new 0.x version is treated like a major one. Either is sound but risky, so it is not merged for you. Three things happen:
+
+1. **It is tested like any update**, on its preview, including the real show build.
+2. **The gate then holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which version step and why. Red here means "held for you", not "broken".
+3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of three recommendations: looks safe to merge, look closer, or do not merge.
+
+The assessment is advice. Claude can read and search the repository and nothing else: it cannot edit, commit, run commands or use the network.
+
+The fix loop does not run on these updates. If one fails its tests, the assessment says so and includes the end of the failed log; whether to fix it is yours. Passing tests and a "looks safe" are evidence, not proof, so read what it flags. Then merge the pull request yourself, or close it.
+
+One package in a group is enough: a group of nine updates with one new 0.x version is reviewed as a whole.
+
+An update held for review is not tested again each day. To have it tested and assessed afresh, comment `@dependabot recreate`.
+
+To switch the assessment off, remove the `review` block from the policy. Such updates are then tested and held, with no comment.
 
 ## The freeze
 
@@ -50,7 +68,8 @@ To switch it off, remove the `repair` block from the policy.
 | What | Where | Why |
 |---|---|---|
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Actions secret and Dependabot secret | Lets the tests reach a protected preview. It is Vercel's Protection Bypass for Automation token, which must stay enabled on the project |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Actions secret | The fix loop |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Actions secret | The fix loop and the review step |
+| An Actions policy that allows the `pull_request_target` event for `maintenance-gate.yml` and `dependabot-automerge.yml`, for `dependabot[bot]` and repository admins | Settings, Actions, Policies | GitHub blocks that event in public repositories by default. Without the policy the gate and auto-merge fail at startup. Both workflows are safe to allow: they run from `main` and never run anything from a pull request |
 | Allow auto-merge; Actions may create and approve pull requests | Repository settings (`apply-repo-defaults.sh` asks) | Auto-merge, and opening the revert pull request |
 | `ci`, `maintenance-gate`, `maintenance-ci` required | `main-protection` ruleset | Auto-merge is switched on only if the branch requires `ci` and `maintenance-gate`. `maintenance-ci` guards changes to the pipeline itself |
 

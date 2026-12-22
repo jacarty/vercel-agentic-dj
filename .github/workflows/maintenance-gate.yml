@@ -4,6 +4,9 @@
 # the default branch requires.
 #
 #   a person's pull request   passes: the gate is not for them
+#   a major or new 0.x version
+#                             tested like any update, then held for a person,
+#                             with an assessment (dependency-review.yml)
 #   a Dependabot update       passes only if it follows the rules, its preview
 #                             passes the smoke tests (with no website: the
 #                             repository's own CI, which the branch requires,
@@ -162,11 +165,36 @@ jobs:
     # The preview's bypass token, under the name policy.yml gives it.
     secrets: inherit
 
+  # A major or new 0.x version: sound, tested above, but for a person to judge.
+  # It fails here, as a job of its own, for two reasons. The daily re-check
+  # only repeats a gate whose final job alone failed, so it leaves this one
+  # alone. And dependency-review.yml knows by this job to ask for an assessment.
+  review:
+    name: needs-review
+    needs: [scope, policy, smoke]
+    if: always() && needs.policy.result == 'success' && needs.policy.outputs.verdict == 'review'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say why a person decides
+        env:
+          REVIEW: ${{ needs.policy.outputs.review }}
+          SMOKE: ${{ needs.smoke.result }}
+        run: |
+          {
+            echo "**Needs review.** This update is not merged for you:"
+            printf '%s\n' "$REVIEW" | sed 's/^/- /'
+            echo
+            echo "Preview smoke tests: $SMOKE."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   # Always runs and always reports, so it can be the required check. A job
   # that was skipped or cancelled never counts as a pass here.
   gate:
     name: maintenance-gate
-    needs: [scope, policy, smoke]
+    needs: [scope, policy, smoke, review]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -182,6 +210,7 @@ jobs:
           POLICY: ${{ needs.policy.result }}
           HOST: ${{ needs.scope.outputs.host }}
           SMOKE: ${{ needs.smoke.result }}
+          VERDICT: ${{ needs.policy.outputs.verdict }}
           SECURITY: ${{ needs.policy.outputs.security }}
           OPENED: ${{ github.event.pull_request.created_at }}
         run: |
@@ -203,6 +232,17 @@ jobs:
               if [ "$HOST" = false ] && [ "$SMOKE" = skipped ]; then tested=yes; fi
               if [ "$POLICY" != success ] || [ "$tested" != yes ]; then
                 say "**Held.** Update rules: $POLICY. Preview smoke tests: $SMOKE."
+                exit 1
+              fi
+              # A major or new 0.x version is tested, then left for a person.
+              # Only the rules' own word "pass" releases an update: a verdict
+              # that is missing or unknown holds it.
+              if [ "$VERDICT" = review ]; then
+                say "**Held for review.** A major or new 0.x version, which a person merges. Preview smoke tests: $SMOKE. See the needs-review job for which, and the pull request for an assessment."
+                exit 1
+              fi
+              if [ "$VERDICT" != pass ]; then
+                say "**Held.** The update rules gave no verdict, so nothing is released. Preview smoke tests: $SMOKE."
                 exit 1
               fi
               # Nothing releases while a freeze-updates issue is open. Checked

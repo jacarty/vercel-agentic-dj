@@ -65,6 +65,14 @@ sites:
         timeoutSeconds: 150
         contains: '"type":"show"'
 
+# The review step. A major or new 0.x version is tested, then held for a
+# person. With this block, Claude also assesses it and comments on the pull
+# request (workflows/dependency-review.yml): what changed, whether it touches
+# anything this repository uses, and a recommendation. It is advice only.
+# Leave this block out to hold such updates with no assessment.
+review:
+  assess: claude
+
 # The fix loop. When an update fails its preview tests, Claude is asked for a
 # fix (workflows/dependency-repair.yml). paths: the only files a fix may
 # change, and only ones that already exist. max_attempts: how many times it is

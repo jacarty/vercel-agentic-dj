@@ -235,6 +235,9 @@ jobs:
             [ "$fixes" = 0 ] || tell "Claude's fix broke the rules for a fix, so it will not be promoted. The guide says how to have the update raised afresh."
             stop "the fixed rules held the update."
           fi
+          # A major or new 0.x version is for a person, who is given an
+          # assessment (dependency-review.yml). No fix is tried on it.
+          [ "$(job needs-review)" != failure ] || stop "the update is held for review, so a person decides; no fix is tried."
           frozen=$(gh issue list --label freeze-updates --state open --json number --jq 'length')
           if [ "$tests" = success ]; then
             [ "$frozen" != 0 ] || stop "the tests passed, so there is no test failure to fix."
@@ -370,11 +373,15 @@ jobs:
           # to those paths; the gate holds a commit that strays. What decides whether its fix is
           # acceptable is the maintenance gate, afterwards. In the default
           # permission mode, whatever no rule below allows is denied.
+          # The Read rules keep it out of where the runner holds this job's
+          # secrets (its own process environment, and the runner's temporary
+          # files): the failure log and release notes are other people's
+          # text, and what Claude writes is posted in public.
           claude_args: |
             --permission-mode default
             --max-turns 40
             --allowedTools "Read,Grep,Glob,${{ needs.prepare.outputs.edits }},mcp__github_file_ops__commit_files"
-            --disallowedTools "Bash,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details"
+            --disallowedTools "Bash,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details,Read(//proc/**),Read(//sys/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["fixed","summary"],"properties":{"fixed":{"type":"boolean"},"summary":{"type":"string"}}}'
 
   report:
@@ -402,7 +409,7 @@ jobs:
           set -euo pipefail
           # Claude's words are text to show, never to act on: no backticks, a
           # short limit, and nothing that reads as one of this workflow's own notes.
-          summary=$(printf '%s' "$ANSWER" | jq -r '.summary // empty' 2>/dev/null | tr -d '`' | sed -e 's/dependency-repair:/dependency-repair /g' -e 's/<!--//g' | head -c 1500) || summary=""
+          summary=$(printf '%s' "$ANSWER" | jq -r '.summary // empty' 2>/dev/null | tr -d '`<' | sed -e 's/dependency-repair:/dependency-repair /g' -e 's/dependency-review:/dependency-review /g' | head -c 1500) || summary=""
           fixed=$(printf '%s' "$ANSWER" | jq -r '.fixed // false' 2>/dev/null) || fixed=false
           # Where the pull request is now. Auto-merge is switched off once
           # more, in case something switched it on while Claude worked.

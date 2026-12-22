@@ -1,16 +1,69 @@
-# Keeps the SHA-pinned GitHub Actions in .github/workflows/ up to date.
-# Dependabot opens a PR when a pinned action has a new release, but only once
-# that release is 3 days old (the supply-chain cool-down in AGENTS.md). Add an
-# entry for your project's own package ecosystem (npm, pip, ...) alongside it,
-# with the same cooldown.
+# Dependency updates. Each pull request must pass the maintenance gate, then
+# GitHub merges it. See docs/dependency-maintenance.md.
+#
+# - The app is checked every night, weekends included ("daily" would mean
+#   weekdays only). Minor and patch updates are grouped into one pull request;
+#   majors are raised separately and never merge themselves.
+# - Version updates wait 3 days after a release (cooldown, the supply-chain
+#   rule in AGENTS.md). Security updates skip that wait, so the gate makes
+#   them wait instead.
+# - Updates to GitHub Actions and to the smoke tests' own packages change
+#   files under .github, so the gate always holds them for a person. They are
+#   checked weekly to keep those to one batch.
 version: 2
+
 updates:
+  - package-ecosystem: npm
+    directory: /dj-app
+    schedule:
+      interval: cron
+      cronjob: "30 22 * * *"
+      timezone: Europe/London
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      # The gate knows a security update by a group name ending "security".
+      app-security:
+        applies-to: security-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+      app:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /.github/smoke
+    schedule:
+      interval: cron
+      cronjob: "30 22 * * 5" # Fridays
+      timezone: Europe/London
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 1
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(smoke)"
+    groups:
+      smoke:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: "30 22 * * 5" # Fridays
+      timezone: Europe/London
     cooldown:
       default-days: 3
+    open-pull-requests-limit: 1
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(ci)"
     groups:
       actions:
         patterns: ["*"]

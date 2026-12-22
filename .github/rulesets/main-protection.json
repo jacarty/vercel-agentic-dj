@@ -48,6 +48,14 @@
           {
             "context": "ci",
             "integration_id": 15368
+          },
+          {
+            "context": "maintenance-gate",
+            "integration_id": 15368
+          },
+          {
+            "context": "maintenance-ci",
+            "integration_id": 15368
           }
         ]
       }

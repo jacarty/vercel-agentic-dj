@@ -1,0 +1,73 @@
+# The fixed rules for a dependency update, called by the maintenance gate:
+# only the files listed in maintenance/policy.yml changed, each is still an
+# ordinary file, and nothing moves to a breaking version; and a fix that
+# Claude added stays on the paths the policy allows
+# (.github/scripts/dependency-policy.sh). No AI, no secrets, and nothing from
+# the pull request is run.
+name: Dependency policy
+
+on:
+  workflow_call:
+    inputs:
+      head_sha:
+        required: true
+        type: string
+      base_sha:
+        required: true
+        type: string
+      # Dependabot's last commit, when Claude's fixes follow it. Empty otherwise.
+      update_sha:
+        required: false
+        type: string
+        default: ''
+    outputs:
+      # Whether it is a security update, which the gate makes wait.
+      security:
+        value: ${{ jobs.rules.outputs.security }}
+
+permissions: {}
+
+jobs:
+  rules:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      security: ${{ steps.rules.outputs.security }}
+    steps:
+      # The policy and the script, from the default branch.
+      - name: Check out the policy and the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
+
+      # The update itself, as data. Nothing in this folder is ever run.
+      - name: Check out the update
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head_sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply the rules
+        id: rules
+        env:
+          PR_DIR: pr
+          HEAD_SHA: ${{ inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          UPDATE_SHA: ${{ inputs.update_sha }}
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e '
+            policy = YAML.safe_load(File.read(ARGV[0]))
+            File.write(ARGV[1], policy.fetch("manifests").join("\n") + "\n")
+            File.write(ARGV[2], Array((policy["repair"] || {})["paths"]).map { |path| "#{path}\n" }.join)' \
+            .github/maintenance/policy.yml "$RUNNER_TEMP/manifests.txt" "$RUNNER_TEMP/repair-paths.txt"
+          ALLOWED_FILES="$RUNNER_TEMP/manifests.txt" REPAIR_PATHS="$RUNNER_TEMP/repair-paths.txt" \
+            bash .github/scripts/dependency-policy.sh

@@ -1,0 +1,176 @@
+# Checks a change to the maintenance pipeline before it merges.
+#
+# The maintenance gate runs the default branch's copy of itself, so a pull
+# request that changes the gate cannot be tested by the gate. This runs the
+# pull request's own copy instead: the tests in tests/maintenance, and a lint
+# of the workflows and scripts.
+#
+# It runs on every pull request and always reports one result, the job named
+# maintenance-ci, so that result can be a required check. A pull request that
+# changes nothing under .github or tests/maintenance passes at once.
+#
+# It runs the pull request's code, so it has a read-only token and no secrets.
+name: Maintenance pipeline checks
+
+on:
+  pull_request:
+    # "edited" too: pointing a pull request at another branch changes what it changes.
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: maintenance-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      pipeline: ${{ steps.changed.outputs.pipeline }}
+    steps:
+      - name: See whether the pipeline changed
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          answer() { echo "pipeline=$1" >> "$GITHUB_OUTPUT"; echo "$2"; exit 0; }
+          [ "$EVENT" = pull_request ] || answer true "Run by hand: checking everything."
+          # GitHub lists at most 3000 changed files, so past that the list cannot be trusted.
+          count=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '.changed_files')
+          [[ "$count" =~ ^[0-9]+$ ]] || { echo "::error::The number of changed files could not be read."; exit 1; }
+          [ "$count" -lt 3000 ] || answer true "Too many changed files to list: checking everything."
+          # A renamed file counts under its old name too.
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          [ -n "$files" ] || answer true "No changed files were listed: checking everything."
+          found=0
+          grep -Eq '^(\.github/|tests/maintenance/)' <<< "$files" || found=$?
+          case "$found" in
+            0) answer true "This pull request changes the pipeline or its tests." ;;
+            1) answer false "This pull request does not change the pipeline or its tests." ;;
+            *) echo "::error::The changed files could not be searched."; exit 1 ;;
+          esac
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.pipeline == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The policy's node version, as the smoke workflows read it.
+      - name: Read the policy
+        id: policy
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e 'puts "node=#{YAML.safe_load(File.read(ARGV[0])).fetch("node")}"' .github/maintenance/policy.yml >> "$GITHUB_OUTPUT"
+
+      # The smoke tests are themselves tested, in a real browser against a
+      # stand-in site, so they are installed as the smoke workflows install them.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.policy.outputs.node }} # the policy's node
+          cache: npm
+          cache-dependency-path: .github/smoke/package-lock.json
+
+      - working-directory: .github/smoke
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # The other tests take each step's shell from the workflow files and
+      # run it against a stand-in for gh. They need what the runner already
+      # has: python3, bash, git, jq, ruby and node.
+      - name: Run the pipeline's tests
+        run: python3 -m unittest discover -s tests/maintenance
+        env:
+          REQUIRE_BROWSER: '1' # the browser tests must run here, not be skipped
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.pipeline == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # Pinned by version and checksum, from the release's own checksum list.
+      # Dependabot does not update this: bump both together, 3 days after a release.
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch actionlint
+        run: |
+          set -euo pipefail
+          file="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$file" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$file"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$file" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+
+      # actionlint also runs ShellCheck (already on the runner) over every run: block.
+      - name: Lint the workflows
+        run: |
+          shellcheck --version | sed -n 2p
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: Lint the scripts
+        run: shellcheck .github/scripts/*.sh
+
+  # Always runs and always reports, so it can be a required check. A job that
+  # was skipped when it should have run, or was cancelled, never counts as a pass.
+  result:
+    name: maintenance-ci
+    needs: [changes, tests, lint]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Report the result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PIPELINE: ${{ needs.changes.outputs.pipeline }}
+          TESTS: ${{ needs.tests.result }}
+          LINT: ${{ needs.lint.result }}
+        run: |
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ "$CHANGES" != success ]; then
+            say "**Failed.** It could not be worked out what this pull request changes."
+            exit 1
+          fi
+          case "$PIPELINE" in
+            false)
+              say "**Passed.** Nothing under .github or tests/maintenance changed, so there is nothing to check."
+              ;;
+            true)
+              if [ "$TESTS" = success ] && [ "$LINT" = success ]; then
+                say "**Passed.** Tests: $TESTS. Lint: $LINT."
+              else
+                say "**Failed.** Tests: $TESTS. Lint: $LINT."
+                exit 1
+              fi
+              ;;
+            *)
+              say "**Failed.** It could not be worked out what this pull request changes."
+              exit 1
+              ;;
+          esac

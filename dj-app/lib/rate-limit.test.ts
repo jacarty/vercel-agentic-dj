@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { rateLimitResult } from "../lib/rate-limit.ts";
+import { buildRateLimitKey, rateLimitResult } from "../lib/rate-limit.ts";
 
 describe("rateLimitResult", () => {
   beforeEach(() => {
@@ -41,5 +41,13 @@ describe("rateLimitResult", () => {
     for (const reply of [{}, { rateLimited: undefined }, { rateLimited: "false" }, null, undefined]) {
       assert.equal(await rateLimitResult(async () => reply), "unavailable");
     }
+  });
+});
+
+describe("buildRateLimitKey", () => {
+  it("keeps a guest and a user with the same id on separate counts", () => {
+    assert.equal(buildRateLimitKey("guest", "203.0.113.7"), "guest:203.0.113.7");
+    assert.equal(buildRateLimitKey("user", "abc123"), "user:abc123");
+    assert.notEqual(buildRateLimitKey("guest", "abc123"), buildRateLimitKey("user", "abc123"));
   });
 });

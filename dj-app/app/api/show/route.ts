@@ -11,7 +11,7 @@ import {
 } from "@/lib/spotify-library";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { checkRateLimit } from "@vercel/firewall";
-import { rateLimitResult } from "@/lib/rate-limit";
+import { buildRateLimitKey, rateLimitResult } from "@/lib/rate-limit";
 import { createHash } from "node:crypto";
 
 // Runs server-side. eve is mounted in this same Next.js app via withEve, so the
@@ -38,9 +38,9 @@ const USER_TOKEN_HEADER = "x-spotify-user-token";
 
 const SPOTIFY_ME_URL = "https://api.spotify.com/v1/me";
 
-// Rate limit IDs — must match Vercel Firewall rule names in the dashboard.
+// Rate limit ID — must match the Vercel Firewall rule in the dashboard. One
+// rule covers every build; the key says whose count it is.
 const RATE_LIMIT_ID = "dj-build";
-const GUEST_RATE_LIMIT_ID = "dj-build-guest";
 
 // How many times one build may reconnect to the agent's stream. eve ends a
 // read after about a minute, and the build's own timeout stops it long before this.
@@ -288,11 +288,11 @@ export async function POST(req: Request) {
   // Rate-limit fresh builds. Resumes are never charged.
   if (mode.kind === "fresh" || mode.kind === "surprise") {
     const rateLimitKey =
-      caller.actor === "guest" ? caller.rateLimitKey : caller.userId;
-    const rateLimitId =
-      caller.actor === "guest" ? GUEST_RATE_LIMIT_ID : RATE_LIMIT_ID;
+      caller.actor === "guest"
+        ? buildRateLimitKey("guest", caller.rateLimitKey)
+        : buildRateLimitKey("user", caller.userId);
     const limit = await rateLimitResult(() =>
-      checkRateLimit(rateLimitId, { request: req, rateLimitKey }),
+      checkRateLimit(RATE_LIMIT_ID, { request: req, rateLimitKey }),
     );
     if (limit !== "allowed") {
       // A check that gave no answer refuses the build, as a limit does.

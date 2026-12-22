@@ -26,3 +26,9 @@ export async function rateLimitResult(
     return "unavailable";
   }
 }
+
+// Guests and signed-in users share one rule. The prefix keeps their counts
+// apart, so an IP can never be counted as a user id or the other way round.
+export function buildRateLimitKey(kind: "guest" | "user", id: string): string {
+  return `${kind}:${id}`;
+}

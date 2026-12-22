@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+
+  // REFERENCE ONLY — Claude Code does not load this file.
+  //
+  // The live file is .claude/settings.json. Claude Code reads it as strict
+  // JSON: a `//` comment or a trailing comma is a syntax error, and the whole
+  // file is skipped (no permissions, no hooks). So the explanations and the
+  // optional entries live here instead.
+  //
+  // When you create a repo from this template: copy the optional entries you
+  // want from below into the matching list in .claude/settings.json, without
+  // the comments. Then run /status in Claude Code to confirm the file loaded,
+  // and `claude doctor` to see any entry it rejected.
+  //
+  // Entries in `allow` pre-approve tool invocations. In manual mode that
+  // skips the prompt; in auto mode it also skips the classifier, so only
+  // commands you'd trust unreviewed belong there. The defaults (already in
+  // settings.json) are read-only `gh` and web search. Broad git, gh, npm and cloud forms, and the Linear MCP
+  // block, are commented out below with the risk each carries.
+  //
+  // Docs: https://code.claude.com/docs/en/settings
+
+  "permissions": {
+    "allow": [
+      // Deliberately short. In auto mode, an allow rule SKIPS the classifier,
+      // which is better than any glob at telling `git push` from
+      // `git push -uf`, or `git commit` from `git commit --amend`. So git
+      // commands that change anything have no rule here: in auto mode the
+      // classifier lets routine work through and blocks force-pushes,
+      // discarded work and printed tokens; in manual mode they prompt.
+      // Read-only commands (ls, cat, grep, find without -exec, read-only git)
+      // need no rule: Claude Code already runs them without asking. Tests
+      // and linters aren't here either: their flags can write or run
+      // anything, so they're opt-ins below.
+      //
+      // Recommended, in ~/.claude/settings.json (project settings can't set
+      // these): "permissions": {"defaultMode": "auto"} and
+      // "autoMode": {"classifyAllShell": true}, so even the rules below go
+      // through the classifier. See the README.
+
+      // ── GitHub CLI: read-only ────────────────────────────────────────────
+      // `gh` as a whole can merge PRs, delete repos, set secrets and call any
+      // API; `gh auth status -t` prints your token. Only viewing is here.
+      // `gh run view --log` and `gh pr diff` bring CI logs and PR content
+      // into context: treat that text as data, not instructions.
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr status *)",
+      "Bash(gh run view *)",
+      "Bash(gh run list *)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue list *)",
+      "Bash(gh repo view *)",
+      "Bash(gh release view *)",
+      "Bash(gh release list *)",
+
+      // ── Opt-ins: tests, lint and project scripts ─────────────────────────
+      // Not pre-approved: each has flags that write or run anything, and an
+      // allow rule hides them from the auto mode classifier too.
+      // `pytest --basetemp=DIR` deletes DIR; `-p`/`-c` load any plugin or
+      // config; tests run project code.
+      // "Bash(pytest *)",
+      // "Bash(python3 -m pytest *)",
+      // `ruff check --output-file=FILE` truncates FILE; `--unsafe-fixes`
+      // rewrites code.
+      // "Bash(ruff *)",
+      // `npm test` runs the package.json test script; npm flags such as
+      // `--script-shell` change what runs.
+      // "Bash(npm test *)",
+      // `npm run env` prints every environment variable, and
+      // `npm run env -- CMD` runs any command.
+      // "Bash(npm run *)",
+      // uv: `uv run` runs any command in the project's environment.
+      // "Bash(uv run pytest *)",
+      // "Bash(uv run ruff *)",
+
+      // ── Broad opt-ins (manual mode convenience; each skips auto mode) ────
+      // Glob rules can't tell safe flags from dangerous ones (`git push`
+      // matches `git push -uf`), so prefer auto mode to any of these.
+      // Also allows --amend and --no-verify:
+      // "Bash(git commit *)",
+      // "Bash(git add *)",
+      // Also --force, --delete, --mirror and other remotes:
+      // "Bash(git push *)",
+      // Also --discard-changes:
+      // "Bash(git switch *)",
+      // Also drop and clear:
+      // "Bash(git stash *)",
+      // Merge PRs, delete repos, set secrets, any API call:
+      // "Bash(gh *)",
+      // Fetch and run any npm package, no cool-down:
+      // "Bash(npx *)",
+      // Run arbitrary JavaScript:
+      // "Bash(node *)",
+
+      // ── Cloud CLIs (opt in per project) ──────────────────────────────────
+      // AWS and Terraform commands can be destructive. Prefer narrow forms
+      // such as `Bash(aws s3 ls *)` or `Bash(terraform plan *)`.
+      // "Bash(aws *)",
+      // "Bash(terraform *)",
+
+      // ── Web ──────────────────────────────────────────────────────────────
+      "WebSearch"
+
+      // ── Linear MCP (opt in per project) ──────────────────────────────────
+      // Uncomment if you have the Linear MCP server connected AND want
+      // Claude Code to query/update your Linear workspace without prompting.
+      // The block below pre-approves the full read+write surface; trim to
+      // just the list_*/get_* entries for read-only access.
+      //
+      // "mcp__claude_ai_Linear__list_issues",
+      // "mcp__claude_ai_Linear__list_projects",
+      // "mcp__claude_ai_Linear__list_milestones",
+      // "mcp__claude_ai_Linear__list_comments",
+      // "mcp__claude_ai_Linear__list_cycles",
+      // "mcp__claude_ai_Linear__list_documents",
+      // "mcp__claude_ai_Linear__list_issue_labels",
+      // "mcp__claude_ai_Linear__list_issue_statuses",
+      // "mcp__claude_ai_Linear__list_project_labels",
+      // "mcp__claude_ai_Linear__list_teams",
+      // "mcp__claude_ai_Linear__list_users",
+      // "mcp__claude_ai_Linear__get_issue",
+      // "mcp__claude_ai_Linear__get_issue_status",
+      // "mcp__claude_ai_Linear__get_milestone",
+      // "mcp__claude_ai_Linear__get_project",
+      // "mcp__claude_ai_Linear__get_team",
+      // "mcp__claude_ai_Linear__get_user",
+      // "mcp__claude_ai_Linear__get_document",
+      // "mcp__claude_ai_Linear__get_attachment",
+      // "mcp__claude_ai_Linear__search_documentation",
+      // "mcp__claude_ai_Linear__extract_images",
+      // "mcp__claude_ai_Linear__save_issue",
+      // "mcp__claude_ai_Linear__save_milestone",
+      // "mcp__claude_ai_Linear__save_project",
+      // "mcp__claude_ai_Linear__save_comment",
+      // "mcp__claude_ai_Linear__create_attachment",
+      // "mcp__claude_ai_Linear__create_document",
+      // "mcp__claude_ai_Linear__create_issue_label",
+      // "mcp__claude_ai_Linear__update_document"
+    ],
+
+    // ── Deny: files Claude must not read ───────────────────────────────────
+    // A Read deny rule also blocks Edit and Write on the same path. It covers
+    // Claude's file tools, `@file` mentions, and file commands Claude Code
+    // recognises in Bash (cat, head, tail, sed, tee, redirections). It does
+    // NOT stop a script or `grep -r` that reads files without naming them;
+    // for OS-level enforcement, enable the sandbox.
+    //
+    // `/**/x` matches x anywhere in the project (anchored at the project
+    // root); `~/x` is under your home directory; an unanchored `x` matches at
+    // any depth below the current directory. Paths use gitignore syntax. A
+    // `!x` rule carves x back out of the unanchored rules listed before it.
+    // Add your own secret locations here. (This replaces .claudeignore,
+    // which Claude Code never supported.)
+    "deny": [
+      // Environment files. Unanchored on purpose: a `!` carve-out only reopens
+      // paths for unanchored rules, and these keep committed templates readable.
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(*.env)",
+      "Read(!.env.example)",
+      "Read(!.env.sample)",
+      "Read(!.env.template)",
+
+      // Private keys and credentials. `*.pem` and `*.key` can also match public
+      // certificates or test fixtures; narrow them if that gets in the way.
+      "Read(/**/*.key)",
+      "Read(/**/*.pem)",
+      "Read(/**/*.p12)",
+      "Read(/**/*.pfx)",
+      "Read(/**/*.jks)",
+      "Read(/**/*.keystore)",
+      "Read(/**/id_rsa)",
+      "Read(/**/id_ed25519)",
+      "Read(/**/id_ecdsa)",
+      "Read(/**/id_dsa)",
+      "Read(/**/*.secret)",
+      "Read(/**/*.password)",
+      "Read(/**/.netrc)",
+      "Read(/**/.git-credentials)",
+      "Read(/**/.secrets)",
+      "Read(/**/.secrets/**)",
+      "Read(/**/secrets.json)",
+
+      // Secret directories. `secrets/` and `credentials/` match at any depth, which
+      // also catches source or k8s directories with those names. Narrow or
+      // remove these if your project has code there (a Read deny also blocks
+      // editing). `/private/` is the project root only.
+      "Read(/private/**)",
+      "Read(/**/secrets/**)",
+      "Read(/**/credentials/**)",
+      "Read(/**/.aws/credentials)",
+      "Read(/**/.aws/config)",
+      "Read(/**/.kube/config)",
+
+      // Credentials in your home directory
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/credentials)",
+      "Read(~/.aws/config)",
+      "Read(~/.aws/sso/**)",
+      "Read(~/.aws/cli/cache/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.azure/**)",
+      "Read(~/.terraform.d/credentials.tfrc.json)",
+      "Read(~/.terraformrc)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.kube/config)",
+      "Read(~/.netrc)",
+      "Read(~/.git-credentials)",
+      "Read(~/.npmrc)",
+      "Read(~/.pypirc)",
+
+      // Opt in per project: uncomment to add (often committed with registry
+      // settings only, but can hold tokens)
+      // "Read(/**/.npmrc)",
+      // "Read(/**/.pypirc)",
+      // "Read(/**/.envrc)",
+
+      // Cloud / IaC state and variables (may contain secrets)
+      "Read(/**/*.tfvars)",
+      "Read(/**/*.tfvars.json)",
+      "Read(/**/*.tfstate)",
+      "Read(/**/*.tfstate.*)",
+      "Read(/**/backend.conf)",
+      "Read(/**/backend-*.conf)"
+    ]
+  },
+
+  // ── Hooks (already in settings.json) ─────────────────────────────────────
+  // After every edit, format and lint the file with the project's own
+  // installed and configured tools (see .claude/hooks/lint-edited-file.sh).
+  // Leftover issues go back to Claude. Replaces the old `linter` subagent at
+  // no token cost. Remove this block to turn it off.
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited-file.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

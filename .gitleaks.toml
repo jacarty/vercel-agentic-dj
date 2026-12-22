@@ -1,0 +1,20 @@
+# gitleaks' default rules, plus two checks this repository's earlier
+# hand-written pre-commit hook made and the defaults do not.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "connection-string-with-credentials"
+description = "A database or broker connection string with a username and password in it"
+regex = '''(?i)(mongodb(\+srv)?|postgres(ql)?|mysql|redis|amqp|mssql)://[^:/\s]+:[^@\s]+@'''
+keywords = ["://"]
+
+[[rules]]
+id = "hardcoded-password"
+description = "A password assigned a quoted value of eight characters or more"
+regex = '''(?i)(password|passwd|pwd)\s*[=:]\s*["'][^"']{8,}["']'''
+keywords = ["password", "passwd", "pwd"]
+
+  # Documentation and templates show example values.
+  [[rules.allowlists]]
+  paths = ['''\.(md|txt|example|sample|template)$''']

@@ -178,3 +178,37 @@ npm-debug.log*
 
 # Dev artifact: the show dumped by finalize_show
 last-show.json
+
+# Added with the coding-toolkit: every file the agent deny rules cover is ignored too
+.env.*
+*.env
+!.env.example
+!.env.sample
+!.env.template
+*.p12
+*.pfx
+*.jks
+*.keystore
+.netrc
+.git-credentials
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+*.secret
+*.password
+secrets/
+credentials/
+/private/
+**/.aws/credentials
+**/.aws/config
+**/.kube/config
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+backend.conf
+backend-*.conf
+.terraform/
+.claude/settings.local.json
+.trees/

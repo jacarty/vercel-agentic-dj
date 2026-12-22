@@ -189,14 +189,23 @@ export default defineTool({
       throw new Error(`Spotify search failed: ${res.status} ${await res.text()}`);
     }
 
+    // The fields of a Spotify track this tool reads.
+    type SpotifyTrack = {
+      uri: string;
+      name: string;
+      artists?: Array<{ name: string }>;
+      album?: { name?: string };
+      is_playable?: boolean;
+      popularity?: number;
+    };
     const data = (await res.json()) as {
-      tracks?: { items: Array<Record<string, any>> };
+      tracks?: { items: SpotifyTrack[] };
     };
 
     const found = (data.tracks?.items ?? []).map((t) => ({
-      uri: t.uri as string,
-      name: t.name as string,
-      artist: (t.artists ?? []).map((a: { name: string }) => a.name).join(", "),
+      uri: t.uri,
+      name: t.name,
+      artist: (t.artists ?? []).map((a) => a.name).join(", "),
       album: t.album?.name ?? "",
       isPlayable: t.is_playable ?? true,
       popularity: t.popularity ?? 0,

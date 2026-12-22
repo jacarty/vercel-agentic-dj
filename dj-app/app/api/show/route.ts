@@ -1,8 +1,5 @@
 import type { Show } from "@/lib/show";
-import {
-  classifyBrief,
-  type ClassifyResult,
-} from "@/lib/brief-classifier";
+import { classifyBrief } from "@/lib/brief-classifier";
 import { CLASSIFIER_REJECT_MESSAGE } from "@/lib/show-messages";
 import { logBuildEvent } from "@/lib/build-log";
 import { formatSurpriseBrief } from "@/lib/surprise-brief";

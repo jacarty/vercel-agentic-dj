@@ -25,8 +25,8 @@ Only the latest version on the `main` branch is actively maintained.
 
 This repository includes several security measures:
 
-- **`.claudeignore`** — prevents AI tools from reading sensitive files
-- **`.gitignore`** — excludes secrets, credentials, and environment files from version control
+- **Claude Code deny rules** (`permissions.deny` in `.claude/settings.json`) — stop Claude Code's file tools reading environment files, keys, credentials and Terraform state. This is best-effort: a script, or a command like `grep -r`, that reads files without naming them isn't covered, so enable Claude Code's sandbox where you need enforcement. Codex gets the same denies from `.codex/config.toml` once the repo is trusted, except `~/.npmrc` and `~/.pypirc` (left readable so npm and pip keep their registry settings), and any `sandbox_mode` setting drops them. Antigravity has no per-repo rules; its home-folder rules apply only if you've added them to your user settings, with its terminal sandbox on. The cross-model review skills also run both in a clean git worktree, which keeps out uncommitted and gitignored files such as `.env`. It doesn't keep out anything already committed: a secret in the repo's files or history would still be sent to the vendor, so it needs removing from history, not just from the working tree.
+- **`.gitignore`** — excludes environment files (except committed templates like `.env.example`), keys, credentials files and Terraform state from version control
 - **Pre-commit hooks** — scan for secrets and credentials before they enter git history
 - **Dependency management** — keep dependencies updated and audit regularly
 

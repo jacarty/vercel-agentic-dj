@@ -24,6 +24,7 @@ PULLS = f"api repos/o/r/commits/{SHA}/pulls"
 JOBS = "api repos/o/r/actions/runs/44/jobs?per_page=100"
 COMMENTS = "api repos/o/r/issues/7/comments"
 ON = "review:\n  assess: claude\n"
+RERUN = "run rerun 44 --failed"
 
 
 def pull(author=DEPENDABOT, repo="o/r", base="main", state="open", sha=SHA):
@@ -73,6 +74,14 @@ class Decide(unittest.TestCase):
         outputs = self.gh.outputs
         self.assertEqual((outputs["pr"], outputs["sha"], outputs["run"], outputs["tests"]), ("7", SHA, "44", "success"))
         self.assertNotIn("head_ref", outputs)
+        self.assertEqual(outputs["release"], "false")
+
+    def test_the_policy_must_say_release_in_so_many_words(self):
+        for policy, expected in ((ON + "  release: true\n", "true"), (ON + "  release: false\n", "false"),
+                                 (ON + '  release: "true"\n', "false"), ("review: true\n", "false")):
+            with self.subTest(policy):
+                self.decide(policy=policy)
+                self.assertEqual(self.gh.outputs["release"], expected)
         self.assertIn("You change nothing.", self.gh.output_text)
 
     def test_how_the_tests_ended_is_passed_on(self):
@@ -129,12 +138,13 @@ class Decide(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
-    def report(self, claude="success", answer=None, tests="success", head=SHA):
+    def report(self, claude="success", answer=None, tests="success", head=SHA, release="false"):
         gh = self.gh = GitHub(self)
         note = os.path.join(gh.dir, "note.md")
         gh.answer("pr view 7 --json headRefOid", {"headRefOid": head})
         gh.answer(f"pr comment 7 --body-file {note}", Text("commented"))
-        status, out = gh.run(REPORT, PR="7", SHA=SHA, TESTS=tests, CLAUDE=claude,
+        gh.answer(RERUN, Text("requested"))
+        status, out = gh.run(REPORT, PR="7", SHA=SHA, TESTS=tests, CLAUDE=claude, RELEASE=release, RUN="44",
                              ANSWER="" if answer is None else json.dumps(answer), RUN_URL="https://example.invalid/run")
         self.assertEqual(status, 0, out)
         if not os.path.exists(note):
@@ -151,6 +161,7 @@ class Report(unittest.TestCase):
                 self.assertIn("The API it removed is not used here.", note)
                 self.assertIn("This is advice", note)
                 self.assertIn(f"<!-- dependency-review:assessed:{SHA} -->", note)
+                self.assertIn(f"<!-- dependency-review:recommend:{recommendation}:{SHA} -->", note)
 
     def test_the_test_result_is_the_workflows_own_not_claudes(self):
         note = self.report(answer={"recommendation": "merge", "summary": "All tests passed."}, tests="failure")
@@ -164,6 +175,7 @@ class Report(unittest.TestCase):
                 note = self.report(**case)
                 self.assertIn("**No assessment.**", note)
                 self.assertNotIn("Claude's assessment", note)
+                self.assertNotIn("dependency-review:recommend", note)
                 self.assertIn(f"dependency-review:assessed:{SHA}", note)
 
     def test_an_answer_that_is_not_json_counts_as_no_assessment(self):
@@ -171,11 +183,40 @@ class Report(unittest.TestCase):
         note = os.path.join(gh.dir, "note.md")
         gh.answer("pr view 7 --json headRefOid", {"headRefOid": SHA})
         gh.answer(f"pr comment 7 --body-file {note}", Text("commented"))
-        status, out = gh.run(REPORT, PR="7", SHA=SHA, TESTS="success", CLAUDE="success", ANSWER="not json",
+        status, out = gh.run(REPORT, PR="7", SHA=SHA, TESTS="success", CLAUDE="success", ANSWER="not json", RELEASE="true", RUN="44",
                              RUN_URL="https://example.invalid/run")
         self.assertEqual(status, 0, out)
         with open(note) as f:
             self.assertIn("**No assessment.**", f.read())
+
+    # With review.release, an update that looks safe and passed its tests is released.
+
+    SAFE = {"recommendation": "merge", "summary": "No breaking change touches this repository."}
+
+    def test_held_for_the_owner_unless_the_policy_releases(self):
+        note = self.report(answer=self.SAFE)
+        self.assertIn("It is held for you either way", note)
+        self.assertNotIn(RERUN, self.gh.calls)
+
+    def test_a_safe_tested_update_is_released_by_running_the_gate_again_after_the_note(self):
+        note = self.report(answer=self.SAFE, release="true")
+        self.assertIn("the maintenance gate is running again", note)
+        self.assertNotIn("held for you", note)
+        self.assertIn(f"<!-- dependency-review:recommend:merge:{SHA} -->", note)
+        calls = self.gh.calls
+        self.assertLess(calls.index(f"pr comment 7 --body-file {os.path.join(self.gh.dir, 'note.md')}"), calls.index(RERUN))
+
+    def test_nothing_else_is_released(self):
+        for case in (dict(answer={"recommendation": "look-closer", "summary": "Check x."}),
+                     dict(answer={"recommendation": "do-not-merge", "summary": "It breaks x."}),
+                     dict(answer=self.SAFE, tests="failure"), dict(answer=self.SAFE, tests="none"),
+                     dict(answer=self.SAFE, claude="failure"), dict(answer={"recommendation": "merge", "summary": ""}),
+                     dict(answer=self.SAFE, head="f" * 40), dict(answer=self.SAFE, release=""), dict(answer=self.SAFE, release="TRUE")):
+            with self.subTest(case):
+                note = self.report(release=case.pop("release", "true"), **case)
+                self.assertNotIn(RERUN, self.gh.calls)
+                if note:
+                    self.assertNotIn("running again", note)
 
     def test_nothing_is_posted_if_the_pull_request_moved_on(self):
         self.assertIsNone(self.report(answer={"recommendation": "merge", "summary": "Fine."}, head="f" * 40))
@@ -199,7 +240,7 @@ class Report(unittest.TestCase):
                 note = self.report(answer={"recommendation": "merge", "summary": text})
                 self.assertEqual(note.count("dependency-review:assessed:"), 1)
                 self.assertNotIn("dependency-repair:", note)
-                self.assertEqual(note.count("<!--"), 1)
+                self.assertEqual(note.count("<!--"), 2)  # this workflow's own two notes
 
     def test_a_long_assessment_is_cut_short(self):
         note = self.report(answer={"recommendation": "merge", "summary": "x" * 9000})
@@ -229,7 +270,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(self.jobs["prepare"]["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read"})
         self.assertEqual(self.jobs["claude"]["permissions"],
                          {"contents": "read", "actions": "read", "pull-requests": "read", "id-token": "write"})
-        self.assertEqual(self.jobs["report"]["permissions"], {"pull-requests": "write"})
+        self.assertEqual(self.jobs["report"]["permissions"], {"pull-requests": "write", "actions": "write"})
 
     def test_claude_can_read_and_search_and_nothing_else(self):
         claude = step("dependency-review.yml", "claude", "Claude assesses the update")
@@ -239,7 +280,7 @@ class Wiring(unittest.TestCase):
         for tool in ("Bash", "Edit", "Write", "WebFetch", "WebSearch", "mcp__github_file_ops__commit_files"):
             self.assertIn(tool, args.split("--disallowedTools", 1)[1].split("\n", 1)[0])
         self.assertNotIn("use_commit_signing", claude["with"])
-        self.assertEqual(claude["with"]["allowed_bots"], "dependabot[bot]")
+        self.assertEqual(claude["with"]["allowed_bots"], "dependabot[bot],claude[bot]")
 
     def test_claude_is_kept_from_the_runners_secrets(self):
         claude = step("dependency-review.yml", "claude", "Claude assesses the update")

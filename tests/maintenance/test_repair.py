@@ -36,6 +36,7 @@ LABEL = ("label create maintenance-needs-you --color FBCA04 --description "
 FROZEN = "issue list --label freeze-updates --state open --json number"
 ISSUES = "issue list --label maintenance-needs-you --state open --limit 100 --json number,title"
 TITLE = "Dependency repair: an update needs you"
+UPDATES = "pr list --author app/dependabot --state open --base main --limit 200 --json number,headRefOid"
 NO_SITE = object()
 SITE = "host:\n  provider: vercel\n"
 POLICY = 'repair:\n  paths:\n    - "api/**"\n  max_attempts: 2\n'
@@ -60,6 +61,18 @@ def jobs(scope="success", rules="success", tests=NO_SITE):
     return {"jobs": listed + [{"name": "maintenance-gate", "conclusion": "failure"}]}
 
 
+def held_for_review(tests):
+    """The gate's jobs for a major or new 0.x version: tested, then held."""
+    listed = jobs(tests=tests)
+    listed["jobs"].insert(-1, {"name": "needs-review", "conclusion": "failure"})
+    return listed
+
+
+def assessed(recommendation, sha=SHA, by=BOT):
+    return {"user": {"login": by}, "body": f"**Claude's assessment.**\n<!-- dependency-review:assessed:{sha} -->\n"
+                                           f"<!-- dependency-review:recommend:{recommendation}:{sha} -->"}
+
+
 def said(kind, sha=SHA, by=BOT):
     return {"user": {"login": by}, "body": f"Something.\n<!-- dependency-repair:{kind}:{sha} -->"}
 
@@ -70,7 +83,8 @@ class Decide(unittest.TestCase):
     def decide(self, conclusion="failure", event="workflow_run", run_event="pull_request", policy=POLICY,
                gate="success", the_jobs=None,
                the_pull=None, commits=None, comments=(), log="Error: expected 200, got 500",
-               auto_merge=(False,), latest=None, comment="", issues=(), frozen=()):
+               auto_merge=(False,), latest=None, comment="", issues=(), frozen=(), run_name="Maintenance gate",
+               updates=None):
         gh = self.gh = GitHub(self)
         os.makedirs(os.path.join(gh.dir, ".github", "maintenance"))
         with open(os.path.join(gh.dir, ".github", "maintenance", "policy.yml"), "w") as f:
@@ -87,6 +101,7 @@ class Decide(unittest.TestCase):
         gh.answer(CI, {"workflow_runs": latest if isinstance(latest, list) else [latest or {"id": 55, "status": "completed", "conclusion": conclusion}]})
         gh.answer(COMMITS, commits or [{"sha": SHA, "author": {"login": DEPENDABOT}}])
         gh.answer(COMMENTS, list(comments))
+        gh.answer(UPDATES, [{"number": 7, "headRefOid": SHA}] if updates is None else updates)
         gh.answer(LOG, FAIL if log is FAIL else Text(log))
         gh.answer(AUTO, *[{"autoMergeRequest": {"x": 1} if on else None} for on in auto_merge])
         gh.answer(AUTO_OFF, Text("off"))
@@ -99,7 +114,7 @@ class Decide(unittest.TestCase):
         gh.answer(f"issue create --title {TITLE} --label maintenance-needs-you --body-file {issue}", Text("created"))
         gh.answer(f"issue comment 3 --body-file {issue}", Text("commented"))
         status, out = gh.run(
-            DECIDE, EVENT=event, RUN_EVENT=run_event,
+            DECIDE, EVENT=event, RUN_EVENT=run_event, RUN_NAME=run_name,
             RUN_SHA=SHA if event == "workflow_run" else "", COMMENT_PR="7",
             COMMENT=comment, DEFAULT_BRANCH="main", RUN_URL="https://example.invalid/run",
         )
@@ -190,11 +205,12 @@ class Decide(unittest.TestCase):
     def test_not_called_when_the_rules_held_the_update(self):
         self.assertNotCalled("the fixed rules held the update", gate="failure", the_jobs=jobs(rules="failure"))
 
-    def test_not_called_for_an_update_held_for_review(self):
-        """A major or new 0.x version is a person's to decide, even when its tests fail."""
-        held = jobs(tests="failure")
-        held["jobs"].insert(-1, {"name": "needs-review", "conclusion": "failure"})
-        self.assertNotCalled("held for review", gate="failure", the_jobs=held)
+    def test_called_for_an_update_held_for_review_that_fails_its_tests(self):
+        """A major or new 0.x version that fails is fixed like any other; a person still merges it."""
+        status, go, out = self.decide(gate="failure", the_jobs=held_for_review("failure"))
+        self.assertEqual((status, go), (0, "true"), out)
+        self.assertEqual(self.gh.outputs["why"], "tests")
+        self.assertIn("failed its tests", self.note)
 
     def test_not_called_when_the_gate_held_it_before_any_test(self):
         self.assertNotCalled("before any test", gate="failure", the_jobs=jobs(scope="failure", rules="skipped"))
@@ -275,7 +291,7 @@ class Decide(unittest.TestCase):
         with open(os.path.join(gh.dir, ".github", "maintenance", "policy.yml"), "w") as f:
             f.write(POLICY)
         gh.answer(PULLS, FAIL)
-        status, out = gh.run(DECIDE, EVENT="workflow_run", RUN_EVENT="pull_request", RUN_SHA=SHA,
+        status, out = gh.run(DECIDE, EVENT="workflow_run", RUN_EVENT="pull_request", RUN_NAME="CI", RUN_SHA=SHA,
                              COMMENT_PR="", COMMENT="", DEFAULT_BRANCH="main", RUN_URL="u")
         request_failed(self, status, out)
         self.assertNotIn("go", gh.outputs)
@@ -373,6 +389,73 @@ class DecideWithAWebsite(Decide):
 
     def test_not_called_when_the_tests_passed_and_something_after_them_failed(self):
         self.assertNotCalled("no test failure to fix", gate="failure", the_jobs=jobs(tests="success"))
+
+
+class FixFromAnAssessment(DecideWithAWebsite):
+    """A major or new 0.x version whose tests passed: fixed only when the
+    review step's own note says its assessment was "do not merge"."""
+
+    def passed(self, **case):
+        return self.decide(conclusion="success", gate="failure", the_jobs=held_for_review("success"), **case)
+
+    def assertLeft(self, why, **case):
+        status, go, out = self.passed(**case)
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn(why, out)
+
+    def test_called_when_the_assessment_says_not_to_merge(self):
+        status, go, out = self.passed(comments=[assessed("do-not-merge")])
+        self.assertEqual((status, go), (0, "true"), out)
+        self.assertEqual(self.gh.outputs["why"], "assessment")
+        self.assertIn("Claude's assessment says not to merge this update as it is", self.note)
+        self.assertIn(f"dependency-repair:attempt:{SHA}", self.note)
+        self.assertIn(".repair-context/assessment.txt", self.gh.output_text)
+        self.assertIn(AUTO, self.gh.calls)
+
+    def test_not_called_for_any_other_recommendation(self):
+        for comments in ([], [assessed("merge")], [assessed("look-closer")]):
+            with self.subTest(comments):
+                self.assertLeft("nothing to fix", comments=comments)
+
+    def test_not_called_for_an_assessment_of_another_commit_or_by_anyone_else(self):
+        self.assertLeft("nothing to fix", comments=[assessed("do-not-merge", sha=OLD)])
+        self.assertLeft("nothing to fix", comments=[assessed("do-not-merge", by="someone")])
+        self.assertLeft("nothing to fix", comments=[assessed("do-not-merge", by=CLAUDE)])
+
+    def test_not_called_while_releases_are_frozen(self):
+        self.assertLeft("frozen", comments=[assessed("do-not-merge")], frozen=[{"number": 1}])
+
+    def test_asked_once_for_each_commit_and_within_the_limit(self):
+        self.assertLeft("already been asked", comments=[assessed("do-not-merge"), said("attempt")])
+        fixed = [{"sha": OLD, "author": {"login": DEPENDABOT}}, {"sha": "d" * 40, "author": {"login": CLAUDE}},
+                 {"sha": SHA, "author": {"login": CLAUDE}}]
+        self.assertLeft("still not right", commits=fixed,
+                        comments=[assessed("do-not-merge"), said("attempt", sha=OLD), said("attempt", sha="d" * 40)])
+
+    def test_a_fix_that_passes_is_left_for_its_assessment_and_the_owner(self):
+        fixed = [{"sha": OLD, "author": {"login": DEPENDABOT}}, {"sha": SHA, "author": {"login": CLAUDE}}]
+        self.assertLeft("passes its tests with Claude's fix", commits=fixed, comments=[said("attempt", sha=OLD)])
+        self.assertIn("its assessment follows", self.note)
+
+    # Started by the review step finishing, which names no pull request.
+
+    def reviewed(self, **case):
+        return self.passed(run_event="workflow_run", run_name="Dependency review", **case)
+
+    def test_the_review_finishing_starts_a_fix_for_the_update_it_says_not_to_merge(self):
+        status, go, out = self.reviewed(comments=[assessed("do-not-merge")])
+        self.assertEqual((status, go), (0, "true"), out)
+        self.assertEqual((self.gh.outputs["pr"], self.gh.outputs["sha"], self.gh.outputs["why"]), ("7", SHA, "assessment"))
+        self.assertNotIn(PULLS, self.gh.calls)
+
+    def test_the_review_finishing_starts_nothing_otherwise(self):
+        for case in (dict(comments=[assessed("merge")]), dict(comments=[]), dict(comments=[assessed("do-not-merge")], updates=[]),
+                     dict(comments=[assessed("do-not-merge", by="someone")]),
+                     dict(comments=[assessed("do-not-merge"), said("attempt")])):
+            with self.subTest(case):
+                status, go, out = self.reviewed(**case)
+                self.assertEqual((status, go), (0, "false"), out)
+                self.assertIn("no assessment asks for a fix", out)
 
 
 class Report(unittest.TestCase):

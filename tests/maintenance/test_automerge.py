@@ -57,6 +57,13 @@ class AutoMerge(unittest.TestCase):
         os.makedirs(folder)
         if policy != "missing":
             shutil.copy(POLICY, folder)
+        if policy == "release":
+            path = os.path.join(folder, "policy.yml")
+            with open(path) as f:
+                text = f.read()
+            self.assertIn("  release: false\n", text)
+            with open(path, "w") as f:
+                f.write(text.replace("  release: false\n", "  release: true\n"))
         if policy == "no check named":
             with open(os.path.join(folder, "policy.yml"), "a") as f:
                 f.write('\nrequired_check: ""\n')
@@ -178,6 +185,11 @@ class AutoMerge(unittest.TestCase):
 
     def test_a_major_update_is_left_for_a_person(self):
         self.assertOff("major version update", commits=[commit(message=update("major"))])
+
+    def test_a_major_update_may_have_auto_merge_when_the_policy_releases_reviewed_updates(self):
+        """The gate, not this switch, then holds it until its assessment says it looks safe."""
+        self.assertOn(commits=[commit(message=update("major"))], policy="release")
+        self.assertOff("major version update", commits=[commit(message=update("major"))], policy="missing")
 
     def test_a_frozen_issue_is_open(self):
         self.assertOff("a freeze-updates issue is open", frozen=([{"number": 4}],))

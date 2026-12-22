@@ -105,8 +105,15 @@ jobs:
           # Dependabot records what it updated in each commit message.
           messages=$(jq -r '.[].message' <<< "$commits")
           grep -q '^updated-dependencies:' <<< "$messages" || off "Dependabot's update details are missing from its commit."
+          # A major version is a person's to merge, unless the policy lets a
+          # reviewed update release (review.release). Then auto-merge may be
+          # on: the gate holds the update until its assessment says it looks safe.
           if grep -Eq '^[[:space:]]+update-type: version-update:semver-major[[:space:]]*$' <<< "$messages"; then
-            off "it is a major version update, which a person merges."
+            release=$(ruby -ryaml -e '
+              review = YAML.safe_load(File.read(ARGV[0]))["review"]
+              puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) ||
+              off "it is a major version update, and the policy could not be read."
+            [ "$release" = true ] || off "it is a major version update, which a person merges."
           fi
 
           # Without a required check, switching auto-merge on would merge at

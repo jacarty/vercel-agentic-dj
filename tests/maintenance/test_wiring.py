@@ -133,9 +133,16 @@ class Gate(unittest.TestCase):
         self.assertEqual(review["name"], "needs-review")
         self.assertEqual(review["if"], "always() && needs.policy.result == 'success' && needs.policy.outputs.verdict == 'review'")
         self.assertEqual(set(review["needs"]), {"scope", "policy", "smoke"})
-        self.assertEqual(review["permissions"], {})
-        self.assertEqual(step("maintenance-gate.yml", "review", "Say why a person decides")["env"],
-                         {"REVIEW": "${{ needs.policy.outputs.review }}", "SMOKE": "${{ needs.smoke.result }}"})
+        self.assertEqual(review["permissions"], {"contents": "read", "pull-requests": "read"})
+        env = step("maintenance-gate.yml", "review", "Decide whether a person must merge it")["env"]
+        self.assertEqual(env["HEAD_SHA"], "${{ github.event.pull_request.head.sha }}")
+        self.assertEqual(env["KIND"], "${{ needs.scope.outputs.kind }}")
+        self.assertEqual(env["SMOKE"], "${{ needs.smoke.result }}")
+        # The policy it reads is the default branch's, never the update's.
+        (checkout,) = [s for s in review["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(step("maintenance-gate.yml", "gate", "Report the result")["env"]["REVIEWED"], "${{ needs.review.result }}")
 
     def test_the_kind_comes_from_the_scope_step(self):
         self.assertEqual(self.jobs["scope"]["outputs"], {"kind": "${{ steps.kind.outputs.kind }}",
@@ -507,7 +514,7 @@ class Repair(unittest.TestCase):
     CLAUDE_STEP = "Claude proposes a fix"
 
     def test_starts_when_ci_finishes_or_the_owner_asks(self):
-        self.assertEqual(self.wf["on"], {"workflow_run": {"workflows": ["Maintenance gate", "CI"], "types": ["completed"]},
+        self.assertEqual(self.wf["on"], {"workflow_run": {"workflows": ["Maintenance gate", "CI", "Dependency review"], "types": ["completed"]},
                                          "issue_comment": {"types": ["created"]}})
         # The first name must be the gate's own, and the loop reads its jobs by these names.
         self.assertEqual(workflow("maintenance-gate.yml")["name"], "Maintenance gate")

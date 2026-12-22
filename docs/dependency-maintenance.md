@@ -25,29 +25,43 @@ Sign-in is not tested. Spotify sign-in needs a real account in a browser.
 
 ## What never merges by itself
 
-- A major version, or a new 0.x version. These are reviewed (below).
+- A major version, or a new 0.x version, while `review.release` in the policy is `false`. These are reviewed (below).
 - An update that changes anything but `dj-app/package.json` and `dj-app/package-lock.json`. Updates to GitHub Actions and to the smoke tests' own packages are always held.
 - An update Dependabot does not describe, or one that anyone else has pushed to.
 - A security update whose pull request is less than 3 days old. It waits, and a daily job looks again.
 - Any update that Claude has fixed.
 
-## A major or new 0.x version: reviewed, then yours
+## A major or new 0.x version: reviewed, fixed if need be, then yours
 
-Below version 1.0 a package may break things in a minor release, so a new 0.x version is treated like a major one. Either is sound but risky, so it is not merged for you. Three things happen:
+Below version 1.0 a package may break things in a minor release, so a new 0.x version is treated like a major one. Either is sound but risky. This is what happens to one:
 
 1. **It is tested like any update**, on its preview, including the real show build.
-2. **The gate then holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which version step and why. Red here means "held for you", not "broken".
-3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of three recommendations: looks safe to merge, look closer, or do not merge.
+2. **The gate holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which version step and why. Red here means "held", not "broken".
+3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of three recommendations.
 
-The assessment is advice. Claude can read and search the repository and nothing else: it cannot edit, commit, run commands or use the network.
+| Recommendation | What happens next |
+|---|---|
+| Looks safe to merge | Held for you to merge. With `review.release: true` in the policy, and passing tests, it is released instead (below). |
+| Look closer | Held for you. Claude could not tell; the comment says what to check. |
+| Do not merge | The fix loop asks Claude to fix what the assessment named, though the tests passed. The fixed commit is tested and assessed again. |
 
-The fix loop does not run on these updates. If one fails its tests, the assessment says so and includes the end of the failed log; whether to fix it is yours. Passing tests and a "looks safe" are evidence, not proof, so read what it flags. Then merge the pull request yourself, or close it.
+If its tests fail, the fix loop runs as it does for any update.
 
-One package in a group is enough: a group of nine updates with one new 0.x version is reviewed as a whole.
+One package in a group is enough: a group of nine updates with one new 0.x version is treated as a whole.
+
+**What Claude can do.** Assessing, it can read and search the repository and nothing else. Fixing, it can also edit files under the policy's `repair.paths` and commit them. It cannot run commands or use the network, and it is kept from the runner's secrets. Fixes share the policy's `max_attempts` for one update.
+
+**An update Claude has fixed is always yours to merge**, whatever the policy says.
+
+### Releasing without you: `review.release`
+
+`review.release` in the policy is `false`: every major or new 0.x version waits for you to merge it. Set it to `true` and one that passed its preview tests, and whose assessment says it looks safe, merges by itself. The review step runs the gate again; the gate's `needs-review` job passes only when it finds the review step's own note for that exact commit. The freeze and the 3-day wait for security updates still apply.
+
+Know what that removes. Claude reads release notes written by the package's maintainers. With `release: true`, nobody reads a major version between Claude's "looks safe" and production. What remains is Dependabot's 3-day cool-down, the preview tests and Claude's judgement. It needs a website: with no preview tests, nothing is released this way.
 
 An update held for review is not tested again each day. To have it tested and assessed afresh, comment `@dependabot recreate`.
 
-To switch the assessment off, remove the `review` block from the policy. Such updates are then tested and held, with no comment.
+To switch the assessment off, remove the `review` block from the policy. Such updates are then tested and held, with no comment and no fix.
 
 ## The freeze
 

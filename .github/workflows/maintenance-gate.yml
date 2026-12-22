@@ -175,20 +175,50 @@ jobs:
     if: always() && needs.policy.result == 'success' && needs.policy.outputs.verdict == 'review'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
-      - name: Say why a person decides
+      - name: Check out the policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+
+      # Fails, so the update is held, unless the policy lets a reviewed update
+      # release (review.release) and the review step has said this very commit
+      # looks safe. That note is the review workflow's own, posted after this
+      # job first failed; the review then runs this job again.
+      - name: Decide whether a person must merge it
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          KIND: ${{ needs.scope.outputs.kind }}
           REVIEW: ${{ needs.policy.outputs.review }}
           SMOKE: ${{ needs.smoke.result }}
         run: |
-          {
-            echo "**Needs review.** This update is not merged for you:"
-            printf '%s\n' "$REVIEW" | sed 's/^/- /'
-            echo
-            echo "Preview smoke tests: $SMOKE."
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 1
+          set -euo pipefail
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          hold() { say "$1"; exit 1; }
+          say "**Needs review.** A major or new 0.x version:"
+          printf '%s\n' "$REVIEW" | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
+          say ""
+          say "Preview smoke tests: $SMOKE."
+          release=$(ruby -ryaml -e '
+            review = YAML.safe_load(File.read(ARGV[0]))["review"]
+            puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) || release=false
+          [ "$release" = true ] || hold "It is held for a person to merge."
+          [ "$KIND" = update ] || hold "It carries a fix of Claude's, so a person merges it."
+          [ "$SMOKE" = success ] || hold "Its preview tests did not pass, so it is held."
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || hold "Its commit could not be read, so it is held."
+          notes=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body') ||
+            hold "Its comments could not be read, so it is held."
+          grep -qF "dependency-review:recommend:merge:$HEAD_SHA" <<< "$notes" ||
+            hold "It is held: no assessment says this commit looks safe to merge."
+          say "**Reviewed.** Its tests passed and its assessment says it looks safe, so the policy lets it release."
 
   # Always runs and always reports, so it can be the required check. A job
   # that was skipped or cancelled never counts as a pass here.
@@ -211,6 +241,7 @@ jobs:
           HOST: ${{ needs.scope.outputs.host }}
           SMOKE: ${{ needs.smoke.result }}
           VERDICT: ${{ needs.policy.outputs.verdict }}
+          REVIEWED: ${{ needs.review.result }}
           SECURITY: ${{ needs.policy.outputs.security }}
           OPENED: ${{ github.event.pull_request.created_at }}
         run: |
@@ -237,11 +268,14 @@ jobs:
               # A major or new 0.x version is tested, then left for a person.
               # Only the rules' own word "pass" releases an update: a verdict
               # that is missing or unknown holds it.
-              if [ "$VERDICT" = review ]; then
-                say "**Held for review.** A major or new 0.x version, which a person merges. Preview smoke tests: $SMOKE. See the needs-review job for which, and the pull request for an assessment."
+              # A major or new 0.x version is released only by its
+              # needs-review job, which holds it unless the policy and an
+              # assessment of this commit both allow.
+              if [ "$VERDICT" = review ] && [ "$REVIEWED" != success ]; then
+                say "**Held for review.** A major or new 0.x version. Preview smoke tests: $SMOKE. See the needs-review job for which and why it is held, and the pull request for an assessment."
                 exit 1
               fi
-              if [ "$VERDICT" != pass ]; then
+              if [ "$VERDICT" != pass ] && [ "$VERDICT" != review ]; then
                 say "**Held.** The update rules gave no verdict, so nothing is released. Preview smoke tests: $SMOKE."
                 exit 1
               fi

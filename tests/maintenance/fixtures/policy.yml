@@ -57,6 +57,7 @@ sites:
 
 review:
   assess: claude
+  release: false
 
 repair:
   paths:

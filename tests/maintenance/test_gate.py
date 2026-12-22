@@ -197,14 +197,14 @@ class Host(unittest.TestCase):
 
 class Result(unittest.TestCase):
     def report(self, scope="success", kind="update", policy="success", frozen=(), security="false", opened_days_ago=10,
-               host="true", smoke="success", verdict="pass"):
+               host="true", smoke="success", verdict="pass", reviewed="skipped"):
         gh = GitHub(self)
         gh.answer(FROZEN, frozen if frozen is FAIL else list(frozen))
         opened = "not a date"
         if opened_days_ago is not None:
             then = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=opened_days_ago)
             opened = then.strftime("%Y-%m-%dT%H:%M:%SZ")
-        return gh.run(RESULT, SCOPE=scope, KIND=kind, POLICY=policy, HOST=host, SMOKE=smoke, VERDICT=verdict,
+        return gh.run(RESULT, SCOPE=scope, KIND=kind, POLICY=policy, HOST=host, SMOKE=smoke, VERDICT=verdict, REVIEWED=reviewed,
                       SECURITY=security, OPENED=opened)
 
     def test_update_passes_when_the_rules_pass(self):
@@ -259,11 +259,25 @@ class Result(unittest.TestCase):
     # A major or new 0.x version is tested, then held for a person.
 
     def test_an_update_that_needs_review_is_held_though_its_tests_passed(self):
-        status, out = self.report(verdict="review")
-        self.assertEqual(status, 1, out)
-        self.assertIn("**Held for review.**", out)
-        self.assertIn("Preview smoke tests: success", out)
-        self.assertNotIn("**Passed.**", out)
+        for reviewed in ("failure", "skipped", "cancelled", ""):
+            with self.subTest(reviewed):
+                status, out = self.report(verdict="review", reviewed=reviewed)
+                self.assertEqual(status, 1, out)
+                self.assertIn("**Held for review.**", out)
+                self.assertIn("Preview smoke tests: success", out)
+                self.assertNotIn("**Passed.**", out)
+
+    def test_an_update_its_needs_review_job_released_passes(self):
+        status, out = self.report(verdict="review", reviewed="success")
+        self.assertEqual(status, 0, out)
+        self.assertIn("**Passed.**", out)
+
+    def test_a_released_update_still_obeys_the_freeze_the_tests_and_the_wait(self):
+        for case in (dict(frozen=[{"number": 1}]), dict(smoke="failure"), dict(security="true", opened_days_ago=0)):
+            with self.subTest(case):
+                status, out = self.report(verdict="review", reviewed="success", **case)
+                self.assertEqual(status, 1, out)
+                self.assertNotIn("**Passed.**", out)
 
     def test_an_update_that_needs_review_and_failed_its_tests_is_held_for_the_tests(self):
         status, out = self.report(verdict="review", smoke="failure")
@@ -278,15 +292,61 @@ class Result(unittest.TestCase):
                 self.assertEqual(status, 1, out)
                 self.assertNotIn("**Passed.**", out)
 
-    def test_the_needs_review_job_says_why_and_fails(self):
+    # The needs-review job: holds, unless the policy and an assessment of this commit both allow.
+
+    HEAD = "a" * 40
+
+    def needs_review(self, release="true", kind="update", smoke="success", comments=None, head=None):
         gh = GitHub(self)
-        status, out = gh.run(step("maintenance-gate.yml", "review", "Say why a person decides"),
-                             REVIEW="It is a major version update.\nIt moves a dependency to a new 0.x version (0.5.7 to 0.8.7), which can break like a major one.",
-                             SMOKE="success")
+        folder = os.path.join(gh.dir, ".github", "maintenance")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "policy.yml"), "w") as f:
+            f.write("required_check: maintenance-gate\n" + (f"review:\n  assess: claude\n  release: {release}\n" if release else ""))
+        safe = {"user": {"login": "github-actions[bot]"}, "body": f"<!-- dependency-review:recommend:merge:{self.HEAD} -->"}
+        gh.answer("api repos/o/r/issues/7/comments", [safe] if comments is None else comments)
+        return gh.run(step("maintenance-gate.yml", "review", "Decide whether a person must merge it"),
+                      PR="7", HEAD_SHA=self.HEAD if head is None else head, KIND=kind, SMOKE=smoke,
+                      REVIEW="It is a major version update.\nIt moves a dependency to a new 0.x version (0.5.7 to 0.8.7), which can break like a major one.")
+
+    def test_the_needs_review_job_says_why_and_holds(self):
+        status, out = self.needs_review(release="false")
         self.assertEqual(status, 1, out)
         self.assertIn("- It is a major version update.", out)
         self.assertIn("- It moves a dependency to a new 0.x version (0.5.7 to 0.8.7)", out)
         self.assertIn("Preview smoke tests: success.", out)
+        self.assertIn("held for a person to merge", out)
+
+    def test_it_holds_unless_the_policy_says_release_in_so_many_words(self):
+        for release in ("false", "", '"true"', "yes please", "1"):
+            with self.subTest(release):
+                status, out = self.needs_review(release=release)
+                self.assertEqual(status, 1, out)
+                self.assertNotIn("**Reviewed.**", out)
+
+    def test_it_releases_a_tested_update_whose_assessment_says_this_commit_looks_safe(self):
+        status, out = self.needs_review()
+        self.assertEqual(status, 0, out)
+        self.assertIn("**Reviewed.**", out)
+
+    def test_it_holds_without_that_note_on_this_very_commit_from_the_review_step(self):
+        note = "<!-- dependency-review:recommend:{}:{} -->"
+        bot = "github-actions[bot]"
+        for comments in ([], [{"user": {"login": bot}, "body": note.format("look-closer", self.HEAD)}],
+                         [{"user": {"login": bot}, "body": note.format("do-not-merge", self.HEAD)}],
+                         [{"user": {"login": bot}, "body": note.format("merge", "c" * 40)}],
+                         [{"user": {"login": "someone"}, "body": note.format("merge", self.HEAD)}],
+                         [{"user": {"login": "claude[bot]"}, "body": note.format("merge", self.HEAD)}], FAIL):
+            with self.subTest(comments):
+                status, out = self.needs_review(comments=comments)
+                self.assertEqual(status, 1, out)
+                self.assertNotIn("**Reviewed.**", out)
+
+    def test_it_holds_an_update_that_carries_a_fix_or_did_not_pass_its_tests(self):
+        for case in (dict(kind="repaired"), dict(kind=""), dict(smoke="failure"), dict(smoke="skipped"), dict(head="")):
+            with self.subTest(case):
+                status, out = self.needs_review(**case)
+                self.assertEqual(status, 1, out)
+                self.assertNotIn("**Reviewed.**", out)
 
     # A security update waits until its pull request is 3 days old.
 

@@ -50,6 +50,7 @@ jobs:
       run: ${{ steps.decide.outputs.run }}
       base_sha: ${{ steps.decide.outputs.base_sha }}
       tests: ${{ steps.decide.outputs.tests }}
+      release: ${{ steps.decide.outputs.release }}
       prompt: ${{ steps.decide.outputs.prompt }}
     steps:
       - name: Check out the policy and the prompt
@@ -78,8 +79,14 @@ jobs:
           }
 
           # No review block in the policy means this step is off.
-          on=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).key?("review")' .github/maintenance/policy.yml) ||
+          settings=$(ruby -ryaml -e '
+            review = YAML.safe_load(File.read(ARGV[0]))["review"]
+            puts(!review.nil?)
+            puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) ||
             stop "the policy could not be read."
+          on=$(sed -n 1p <<< "$settings")
+          # Whether an update that looks safe is released, or held for a person.
+          release=$(sed -n 2p <<< "$settings")
           [ "$on" = true ] || stop "the policy has no review block, so assessments are off."
 
           [ "$RUN_EVENT" = pull_request_target ] || stop "that run of the gate was not for a pull request."
@@ -119,6 +126,7 @@ jobs:
             echo "run=$RUN_ID"
             echo "base_sha=$(pull .base.sha)"
             echo "tests=$tests"
+            echo "release=$release"
             echo "prompt<<$delimiter"
             cat .github/maintenance/review-prompt.md
             echo "$delimiter"
@@ -188,8 +196,9 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # The gate run that starts this was itself started by Dependabot's commit.
-          allowed_bots: "dependabot[bot]"
+          # The gate run that starts this was itself started by Dependabot's
+          # commit, or by Claude's when the fix loop has fixed the update.
+          allowed_bots: "dependabot[bot],claude[bot]"
           prompt: ${{ needs.prepare.outputs.prompt }}
           # What confines Claude here: it can read and search, and nothing
           # else. No edits, no commits, no shell, no network. In the default
@@ -212,6 +221,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       pull-requests: write
+      actions: write # to run the gate again, when the policy lets a reviewed update release
     steps:
       - name: Post the assessment on the pull request
         env:
@@ -220,6 +230,8 @@ jobs:
           PR: ${{ needs.prepare.outputs.pr }}
           SHA: ${{ needs.prepare.outputs.sha }}
           TESTS: ${{ needs.prepare.outputs.tests }}
+          RELEASE: ${{ needs.prepare.outputs.release }}
+          RUN: ${{ needs.prepare.outputs.run }}
           CLAUDE: ${{ needs.claude.result }}
           ANSWER: ${{ needs.claude.outputs.answer }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -247,15 +259,29 @@ jobs:
             failure) tested="The preview smoke tests failed." ;;
             *) tested="The preview smoke tests did not run." ;;
           esac
+          # With review.release in the policy, an update that passed its
+          # tests and looks safe is released: the gate runs again, and its
+          # needs-review job reads the note below. It still holds an update
+          # that carries a fix, and the freeze and the 3-day wait still apply.
+          assessed=""; released=""
+          if [ "$CLAUDE" = success ] && [ -n "$line" ] && [ -n "$summary" ]; then assessed=1; fi
+          if [ -n "$assessed" ] && [ "$verdict" = merge ] && [ "$TESTS" = success ] && [ "$RELEASE" = true ]; then released=1; fi
           {
-            if [ "$CLAUDE" = success ] && [ -n "$line" ] && [ -n "$summary" ]; then
+            if [ -n "$assessed" ]; then
               echo "$line $tested"
               echo
               echo '```text'
               echo "$summary"
               echo '```'
               echo
-              echo "This is advice from an AI reading the release notes and this repository's code. It is held for you either way: read it, check what it flags, and merge or close."
+              if [ -n "$released" ]; then
+                echo "This is an assessment by an AI reading the release notes and this repository's code. The policy releases an update that passes its tests and looks safe, so the maintenance gate is running again and decides. To stop it, close the pull request or open a freeze-updates issue."
+              else
+                echo "This is advice from an AI reading the release notes and this repository's code. It is held for you either way: read it, check what it flags, and merge or close."
+              fi
+              # The recommendation, in this workflow's own words, for the fix
+              # loop to read. Never taken from Claude's text.
+              echo "<!-- dependency-review:recommend:$verdict:$SHA -->"
             else
               echo "**No assessment.** Claude could not run, or did not finish. $tested This update is still held for you. If Claude's sign-in token has expired or its allowance is used up, no update will be assessed until that is put right."
             fi
@@ -264,3 +290,6 @@ jobs:
             echo "<!-- dependency-review:assessed:$SHA -->"
           } > "$RUNNER_TEMP/note.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/note.md"
+          [ -n "$released" ] || exit 0
+          gh run rerun "$RUN" --failed
+          echo "The gate is running again for #$PR." | tee -a "$GITHUB_STEP_SUMMARY"

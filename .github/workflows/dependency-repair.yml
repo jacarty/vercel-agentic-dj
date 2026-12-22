@@ -36,7 +36,9 @@ on:
   workflow_run:
     # The gate, and (for a repository with no website) your CI workflow by its
     # name: whichever finishes last on a commit starts this.
-    workflows: ['Maintenance gate', 'CI']
+    # The review step too: an assessment that says an update breaks something
+    # here starts a fix, though its tests passed.
+    workflows: ['Maintenance gate', 'CI', 'Dependency review']
     types: [completed]
   issue_comment:
     types: [created]
@@ -77,6 +79,7 @@ jobs:
       attempt: ${{ steps.decide.outputs.attempt }}
       limit: ${{ steps.decide.outputs.limit }}
       edits: ${{ steps.decide.outputs.edits }}
+      why: ${{ steps.decide.outputs.why }}
       prompt: ${{ steps.decide.outputs.prompt }}
     steps:
       - name: Check out the policy and the prompt
@@ -94,6 +97,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
           COMMENT_PR: ${{ github.event.issue.number }}
           COMMENT: ${{ github.event.comment.body }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -158,7 +162,25 @@ jobs:
           [ -n "$edits" ] || stop "the policy lists no paths a fix may change, so the fix loop is off."
 
           # Which pull request and which commit.
-          if [ "$EVENT" = workflow_run ]; then
+          if [ "$EVENT" = workflow_run ] && [ "$RUN_NAME" = 'Dependency review' ]; then
+            # A finished assessment names no pull request. Find the open
+            # Dependabot update whose newest commit the review step says not
+            # to merge, and which Claude has not yet been asked about.
+            found=""
+            while read -r number head; do
+              [ -n "$number" ] || continue
+              said=$(gh api --paginate "repos/$GH_REPO/issues/$number/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+              grep -qF "dependency-review:recommend:do-not-merge:$head" <<< "$said" || continue
+              ! grep -qF "dependency-repair:attempt:$head" <<< "$said" || continue
+              found=$number
+              break
+            done < <(gh pr list --author 'app/dependabot' --state open --base "$DEFAULT_BRANCH" --limit 200 --json number,headRefOid --jq '.[] | "\(.number) \(.headRefOid)"')
+            [ -n "$found" ] || stop "no assessment asks for a fix that has not been tried."
+            gh api "repos/$GH_REPO/pulls/$found" > "$RUNNER_TEMP/pull.json"
+            [ "$(jq -r '.state' "$RUNNER_TEMP/pull.json")" = open ] || stop "the pull request is not open."
+            sha=$(jq -r '.head.sha' "$RUNNER_TEMP/pull.json")
+            export sha
+          elif [ "$EVENT" = workflow_run ]; then
             [ "$RUN_EVENT" = pull_request_target ] || [ "$RUN_EVENT" = pull_request ] || stop "that run was not for a pull request."
             export sha="$RUN_SHA"
             gh api "repos/$GH_REPO/commits/$sha/pulls" --jq '[.[] | select(.state == "open" and .head.sha == env.sha)]' > "$RUNNER_TEMP/pulls.json"
@@ -235,17 +257,26 @@ jobs:
             [ "$fixes" = 0 ] || tell "Claude's fix broke the rules for a fix, so it will not be promoted. The guide says how to have the update raised afresh."
             stop "the fixed rules held the update."
           fi
-          # A major or new 0.x version is for a person, who is given an
-          # assessment (dependency-review.yml). No fix is tried on it.
-          [ "$(job needs-review)" != failure ] || stop "the update is held for review, so a person decides; no fix is tried."
           frozen=$(gh issue list --label freeze-updates --state open --json number --jq 'length')
-          if [ "$tests" = success ]; then
+          # Why a fix is tried: a failed test, or, for a major or new 0.x
+          # version whose tests passed, the review step's own note that its
+          # assessment says not to merge this commit (dependency-review.yml).
+          why=tests
+          if [ "$tests" = success ] && [ "$(job needs-review)" = failure ]; then
+            if grep -qF "dependency-review:recommend:do-not-merge:$sha" <<< "$notes"; then
+              why=assessment
+            else
+              [ "$fixes" = 0 ] || tell "this update passes its tests with Claude's fix. It is a major or new 0.x version, so its assessment follows; read both and merge it yourself."
+              stop "the tests passed and no assessment says not to merge, so there is nothing to fix."
+            fi
+          fi
+          if [ "$tests" = success ] && [ "$why" = tests ]; then
             [ "$frozen" != 0 ] || stop "the tests passed, so there is no test failure to fix."
             # The tests passed, so it was the freeze that failed the gate.
             [ "$fixes" = 0 ] || tell "this update passes its tests with Claude's fix, but releases are frozen by an open freeze-updates issue. Once that is closed, read the fix and merge it." frozen
             stop "the tests passed; releases are frozen."
           fi
-          if [ "$tests" != failure ]; then
+          if [ "$tests" != failure ] && [ "$why" = tests ]; then
             [ "$fixes" = 0 ] || tell "Claude's fix could not be tested: no preview was built for it, or the tests did not run."
             stop "the tests did not run, so there is no test failure to fix."
           fi
@@ -261,7 +292,7 @@ jobs:
             if [ "$attempted" = "$sha" ] && [ "$EVENT" = workflow_run ]; then stop "Claude has already been asked about this commit."; fi
           done < "$RUNNER_TEMP/attempted.txt"
           if [ "$used" -ge "$limit" ] || [ "$fixes" -ge "$limit" ]; then
-            tell "Claude has had $limit attempt(s) at this update and it still fails its tests. It is left for you."
+            tell "Claude has had $limit attempt(s) at this update and it is still not right. It is left for you."
           fi
           attempt=$((used + 1))
 
@@ -269,7 +300,8 @@ jobs:
           # twice, and from this note on the auto-merge workflow refuses to
           # switch auto-merge on for this update.
           {
-            echo "This update failed its tests, so Claude has been asked for a fix (attempt $attempt of $limit). Whatever it commits is checked by the maintenance gate and tested again; a fixed update is never merged for you."
+            if [ "$why" = assessment ]; then reason="Claude's assessment says not to merge this update as it is"; else reason="This update failed its tests"; fi
+            echo "$reason, so Claude has been asked for a fix (attempt $attempt of $limit). Whatever it commits is checked by the maintenance gate and tested again; a fixed update is never merged for you."
             echo
             echo "Run: $RUN_URL"
             echo "<!-- dependency-repair:attempt:$sha -->"
@@ -295,8 +327,15 @@ jobs:
             echo "attempt=$attempt"
             echo "limit=$limit"
             echo "edits=$edits"
+            echo "why=$why"
             echo "prompt<<$delimiter"
             cat .github/maintenance/repair-prompt.md
+            if [ "$why" = assessment ]; then
+              echo
+              echo "## This time: the tests passed, and an assessment says not to merge"
+              echo
+              echo "This update's tests passed. It moves a dependency to a new major or 0.x version, and an assessment of it found a breaking change that touches this repository's code. That assessment is in \`.repair-context/assessment.txt\`, and \`failure.txt\` holds no failure. Read the assessment as a lead, not as fact: check each claim against the release notes and the code. Fix what you can confirm, as above. If you cannot confirm that anything here is broken, change nothing and say so."
+            fi
             if [ "$EVENT" = issue_comment ]; then
               echo
               echo "## A note from the repository's owner"
@@ -344,13 +383,22 @@ jobs:
           SHA: ${{ needs.prepare.outputs.sha }}
           RUN: ${{ needs.prepare.outputs.run }}
           BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+          WHY: ${{ needs.prepare.outputs.why }}
         run: |
           set -euo pipefail
           # The branch must still be where the tests failed.
           [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::The update's branch moved on since its tests failed."; exit 1; }
           mkdir -p .repair-context
-          gh run view "$RUN" --log-failed > "$RUNNER_TEMP/failed.log"
-          tail -n 300 "$RUNNER_TEMP/failed.log" > .repair-context/failure.txt
+          if [ "$WHY" = assessment ]; then
+            echo "The tests passed. See assessment.txt for why a fix is asked for." > .repair-context/failure.txt
+            # The review step's own comment on this commit.
+            gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | {body}' |
+              jq -rs --arg mark "dependency-review:assessed:$SHA" \
+                '([.[] | select(.body | contains($mark))][-1].body // "The assessment could not be read.") | .[0:6000]' > .repair-context/assessment.txt
+          else
+            gh run view "$RUN" --log-failed > "$RUNNER_TEMP/failed.log"
+            tail -n 300 "$RUNNER_TEMP/failed.log" > .repair-context/failure.txt
+          fi
           gh api "repos/$GH_REPO/pulls/$PR" --jq '{title, body}' > .repair-context/pr.json
           git diff --no-ext-diff --no-textconv --no-renames "$BASE_SHA...$SHA" | head -c 400000 > .repair-context/update.patch || true
 

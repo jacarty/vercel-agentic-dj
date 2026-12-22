@@ -95,7 +95,11 @@ class Gate(unittest.TestCase):
         self.assertTrue({"opened", "synchronize", "reopened"} <= set(self.wf["on"]["pull_request_target"]["types"]))
 
     def test_never_checks_out_or_runs_the_pull_request(self):
-        self.assertEqual(checkouts(self.jobs["gate"]), [])
+        # The final job reads the policy too, from the default branch and nothing else.
+        for job in ("gate", "review"):
+            (policy,) = checkouts(self.jobs[job])
+            self.assertEqual(policy["with"], {"ref": DEFAULT_BRANCH, "persist-credentials": False,
+                                              "sparse-checkout": ".github/maintenance"})
         # The scope job reads the policy, from the default branch and nothing else.
         (policy,) = checkouts(self.jobs["scope"])
         self.assertEqual(policy["with"], {"ref": DEFAULT_BRANCH, "persist-credentials": False,
@@ -106,7 +110,7 @@ class Gate(unittest.TestCase):
         self.assertEqual(gate["name"], REQUIRED)
         self.assertEqual(gate["if"], "always()")
         self.assertEqual(set(gate["needs"]), {"scope", "policy", "smoke", "review"})
-        self.assertEqual(gate["permissions"], {"issues": "read"})
+        self.assertEqual(gate["permissions"], {"contents": "read", "issues": "read"})
 
     def test_the_result_reads_each_job_it_depends_on(self):
         env = step("maintenance-gate.yml", "gate", "Report the result")["env"]

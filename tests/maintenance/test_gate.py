@@ -197,8 +197,13 @@ class Host(unittest.TestCase):
 
 class Result(unittest.TestCase):
     def report(self, scope="success", kind="update", policy="success", frozen=(), security="false", opened_days_ago=10,
-               host="true", smoke="success", verdict="pass", reviewed="skipped"):
+               host="true", smoke="success", verdict="pass", reviewed="skipped",
+               release="review:\n  assess: claude\n  release: true\n"):
         gh = GitHub(self)
+        folder = os.path.join(gh.dir, ".github", "maintenance")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "policy.yml"), "w") as f:
+            f.write("required_check: maintenance-gate\n" + release)
         gh.answer(FROZEN, frozen if frozen is FAIL else list(frozen))
         opened = "not a date"
         if opened_days_ago is not None:
@@ -271,6 +276,14 @@ class Result(unittest.TestCase):
         status, out = self.report(verdict="review", reviewed="success")
         self.assertEqual(status, 0, out)
         self.assertIn("**Passed.**", out)
+
+    def test_switching_release_off_holds_an_update_released_before(self):
+        """The final job may run again alone, days later: it reads the policy afresh."""
+        for release in ("review:\n  assess: claude\n  release: false\n", "review:\n  assess: claude\n", ""):
+            with self.subTest(release):
+                status, out = self.report(verdict="review", reviewed="success", release=release)
+                self.assertEqual(status, 1, out)
+                self.assertNotIn("**Passed.**", out)
 
     def test_a_released_update_still_obeys_the_freeze_the_tests_and_the_wait(self):
         for case in (dict(frozen=[{"number": 1}]), dict(smoke="failure"), dict(security="true", opened_days_ago=0)):

@@ -1,5 +1,6 @@
 # The fix loop. When a Dependabot update fails its tests, Claude is asked for
-# a fix. The tests are the gate's preview smoke tests where the policy names
+# a fix. It is also asked when a major or new 0.x version passed its tests
+# but the review step (dependency-review.yml) says not to merge it. The tests are the gate's preview smoke tests where the policy names
 # a host, and the repository's own CI where it does not. Claude commits to the
 # update's own branch as its GitHub app, claude[bot]. That commit starts the
 # tests and the gate again, and a failure there starts this again, up to the
@@ -98,6 +99,7 @@ jobs:
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
           COMMENT_PR: ${{ github.event.issue.number }}
           COMMENT: ${{ github.event.comment.body }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -163,23 +165,27 @@ jobs:
 
           # Which pull request and which commit.
           if [ "$EVENT" = workflow_run ] && [ "$RUN_NAME" = 'Dependency review' ]; then
-            # A finished assessment names no pull request. Find the open
-            # Dependabot update whose newest commit the review step says not
-            # to merge, and which Claude has not yet been asked about.
-            found=""
+            # A finished assessment names no pull request, but the review
+            # step's comment names its own run. Find the open Dependabot
+            # update with that comment, saying not to merge its newest commit.
+            [[ "$RUN_ID" =~ ^[0-9]+$ ]] || stop "the review's run could not be read."
+            updates=$(gh pr list --author 'app/dependabot' --state open --base "$DEFAULT_BRANCH" --limit 200 --json number,headRefOid --jq '.[] | "\(.number) \(.headRefOid)"')
+            found=""; wanted=""
             while read -r number head; do
               [ -n "$number" ] || continue
-              said=$(gh api --paginate "repos/$GH_REPO/issues/$number/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
-              grep -qF "dependency-review:recommend:do-not-merge:$head" <<< "$said" || continue
-              ! grep -qF "dependency-repair:attempt:$head" <<< "$said" || continue
+              said=$(gh api --paginate "repos/$GH_REPO/issues/$number/comments" \
+                --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("dependency-review:recommend:do-not-merge:'"$head"'")) | .body')
+              grep -qE "/actions/runs/$RUN_ID\$" <<< "$said" || continue
               found=$number
+              wanted=$head
               break
-            done < <(gh pr list --author 'app/dependabot' --state open --base "$DEFAULT_BRANCH" --limit 200 --json number,headRefOid --jq '.[] | "\(.number) \(.headRefOid)"')
-            [ -n "$found" ] || stop "no assessment asks for a fix that has not been tried."
+            done <<< "$updates"
+            [ -n "$found" ] || stop "that assessment does not ask for a fix."
             gh api "repos/$GH_REPO/pulls/$found" > "$RUNNER_TEMP/pull.json"
             [ "$(jq -r '.state' "$RUNNER_TEMP/pull.json")" = open ] || stop "the pull request is not open."
             sha=$(jq -r '.head.sha' "$RUNNER_TEMP/pull.json")
             export sha
+            [ "$sha" = "$wanted" ] || stop "the pull request changed while this ran."
           elif [ "$EVENT" = workflow_run ]; then
             [ "$RUN_EVENT" = pull_request_target ] || [ "$RUN_EVENT" = pull_request ] || stop "that run was not for a pull request."
             export sha="$RUN_SHA"
@@ -266,7 +272,7 @@ jobs:
             if grep -qF "dependency-review:recommend:do-not-merge:$sha" <<< "$notes"; then
               why=assessment
             else
-              [ "$fixes" = 0 ] || tell "this update passes its tests with Claude's fix. It is a major or new 0.x version, so its assessment follows; read both and merge it yourself."
+              [ "$fixes" = 0 ] || tell "this update passes its tests with Claude's fix. It is a major or new 0.x version, so its assessment follows; read both and merge it yourself." passed
               stop "the tests passed and no assessment says not to merge, so there is nothing to fix."
             fi
           fi

@@ -229,8 +229,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: read
     steps:
+      - name: Check out the policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+
       - name: Report the result
         env:
           GH_TOKEN: ${{ github.token }}
@@ -274,6 +282,18 @@ jobs:
               if [ "$VERDICT" = review ] && [ "$REVIEWED" != success ]; then
                 say "**Held for review.** A major or new 0.x version. Preview smoke tests: $SMOKE. See the needs-review job for which and why it is held, and the pull request for an assessment."
                 exit 1
+              fi
+              # This job can be run again alone, days later (after a freeze or
+              # the 3-day wait), so the policy is read afresh here: switching
+              # review.release off holds an update released before.
+              if [ "$VERDICT" = review ]; then
+                release=$(ruby -ryaml -e '
+                  review = YAML.safe_load(File.read(ARGV[0]))["review"]
+                  puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) || release=false
+                if [ "$release" != true ]; then
+                  say "**Held for review.** The policy does not release a major or new 0.x version, so a person merges it."
+                  exit 1
+                fi
               fi
               if [ "$VERDICT" != pass ] && [ "$VERDICT" != review ]; then
                 say "**Held.** The update rules gave no verdict, so nothing is released. Preview smoke tests: $SMOKE."

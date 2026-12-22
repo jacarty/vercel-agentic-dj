@@ -4,8 +4,10 @@
 # assessment on the pull request: what changed, whether it touches anything
 # this repository uses, and a recommendation.
 #
-# It is advice. It changes nothing and merges nothing: the gate stays failed,
-# and the owner reads the assessment and decides.
+# It changes nothing itself. What follows depends on the recommendation and
+# the policy: an update it says not to merge goes to the fix loop
+# (dependency-repair.yml); one that looks safe is held for the owner, or, with
+# review.release in the policy, released by running the gate again.
 #
 # It starts when the gate finishes. Three jobs, kept apart on purpose:
 #   prepare  decides, from GitHub, whether an assessment is due. Holds no secret.
@@ -85,7 +87,9 @@ jobs:
             puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) ||
             stop "the policy could not be read."
           on=$(sed -n 1p <<< "$settings")
-          # Whether an update that looks safe is released, or held for a person.
+          # Whether an update that looks safe is released, or held for a
+          # person. One that carries a fix of Claude's is always held; that is
+          # decided further down, once the pull request is known.
           release=$(sed -n 2p <<< "$settings")
           [ "$on" = true ] || stop "the policy has no review block, so assessments are off."
 
@@ -108,6 +112,9 @@ jobs:
           [ "$(job scope)" = success ] || stop "the gate held the pull request before the rules."
           [ "$(job 'policy / rules')" = success ] || stop "the fixed rules held the update outright."
           [ "$(job needs-review)" = failure ] || stop "the update was not held for review."
+
+          fixes=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/commits" --jq '.[] | select((.author.login // "") != "dependabot[bot]") | .sha' | wc -l)
+          [ "$fixes" = 0 ] || release=false
 
           # Once for each commit.
           notes=$(gh api --paginate "repos/$GH_REPO/issues/$pr/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
@@ -212,7 +219,7 @@ jobs:
             --max-turns 40
             --allowedTools "Read,Grep,Glob"
             --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details,Read(//proc/**),Read(//sys/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
-            --json-schema '{"type":"object","additionalProperties":false,"required":["recommendation","summary"],"properties":{"recommendation":{"type":"string","enum":["merge","look-closer","do-not-merge"]},"summary":{"type":"string"}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["recommendation","summary"],"properties":{"recommendation":{"type":"string","enum":["merge","do-not-merge"]},"summary":{"type":"string"}}}'
 
   report:
     needs: [prepare, claude]
@@ -250,7 +257,6 @@ jobs:
           fi
           case "$verdict" in
             merge) line="**Claude's assessment: looks safe to merge.**" ;;
-            look-closer) line="**Claude's assessment: look closer before merging.**" ;;
             do-not-merge) line="**Claude's assessment: do not merge as it is.**" ;;
             *) line="" ;;
           esac
@@ -276,6 +282,8 @@ jobs:
               echo
               if [ -n "$released" ]; then
                 echo "This is an assessment by an AI reading the release notes and this repository's code. The policy releases an update that passes its tests and looks safe, so the maintenance gate is running again and decides. To stop it, close the pull request or open a freeze-updates issue."
+              elif [ "$verdict" = do-not-merge ]; then
+                echo "This is advice from an AI reading the release notes and this repository's code. The fix loop is asked for a fix next. Whatever it does, this update is held for you: read it, and merge or close."
               else
                 echo "This is advice from an AI reading the release notes and this repository's code. It is held for you either way: read it, check what it flags, and merge or close."
               fi
@@ -291,5 +299,8 @@ jobs:
           } > "$RUNNER_TEMP/note.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/note.md"
           [ -n "$released" ] || exit 0
+          # Not if the pull request has moved on: running the old commit's
+          # gate again would cancel the new commit's.
+          [ "$(gh pr view "$PR" --json headRefOid --jq '.headRefOid')" = "$SHA" ] || exit 0
           gh run rerun "$RUN" --failed
           echo "The gate is running again for #$PR." | tee -a "$GITHUB_STEP_SUMMARY"

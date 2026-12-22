@@ -68,8 +68,9 @@ def held_for_review(tests):
     return listed
 
 
-def assessed(recommendation, sha=SHA, by=BOT):
-    return {"user": {"login": by}, "body": f"**Claude's assessment.**\n<!-- dependency-review:assessed:{sha} -->\n"
+def assessed(recommendation, sha=SHA, by=BOT, run=66):
+    return {"user": {"login": by}, "body": f"**Claude's assessment.**\n\nRun: https://example.invalid/o/r/actions/runs/{run}\n"
+                                           f"<!-- dependency-review:assessed:{sha} -->\n"
                                            f"<!-- dependency-review:recommend:{recommendation}:{sha} -->"}
 
 
@@ -114,7 +115,7 @@ class Decide(unittest.TestCase):
         gh.answer(f"issue create --title {TITLE} --label maintenance-needs-you --body-file {issue}", Text("created"))
         gh.answer(f"issue comment 3 --body-file {issue}", Text("commented"))
         status, out = gh.run(
-            DECIDE, EVENT=event, RUN_EVENT=run_event, RUN_NAME=run_name,
+            DECIDE, EVENT=event, RUN_EVENT=run_event, RUN_NAME=run_name, RUN_ID="66",
             RUN_SHA=SHA if event == "workflow_run" else "", COMMENT_PR="7",
             COMMENT=comment, DEFAULT_BRANCH="main", RUN_URL="https://example.invalid/run",
         )
@@ -291,7 +292,7 @@ class Decide(unittest.TestCase):
         with open(os.path.join(gh.dir, ".github", "maintenance", "policy.yml"), "w") as f:
             f.write(POLICY)
         gh.answer(PULLS, FAIL)
-        status, out = gh.run(DECIDE, EVENT="workflow_run", RUN_EVENT="pull_request", RUN_NAME="CI", RUN_SHA=SHA,
+        status, out = gh.run(DECIDE, EVENT="workflow_run", RUN_EVENT="pull_request", RUN_NAME="CI", RUN_ID="66", RUN_SHA=SHA,
                              COMMENT_PR="", COMMENT="", DEFAULT_BRANCH="main", RUN_URL="u")
         request_failed(self, status, out)
         self.assertNotIn("go", gh.outputs)
@@ -451,11 +452,25 @@ class FixFromAnAssessment(DecideWithAWebsite):
     def test_the_review_finishing_starts_nothing_otherwise(self):
         for case in (dict(comments=[assessed("merge")]), dict(comments=[]), dict(comments=[assessed("do-not-merge")], updates=[]),
                      dict(comments=[assessed("do-not-merge", by="someone")]),
-                     dict(comments=[assessed("do-not-merge"), said("attempt")])):
+                     # Another review run's comment, even one whose number starts the same.
+                     dict(comments=[assessed("do-not-merge", run=67)]), dict(comments=[assessed("do-not-merge", run=660)]),
+                     dict(comments=[assessed("do-not-merge", sha=OLD)])):
             with self.subTest(case):
                 status, go, out = self.reviewed(**case)
                 self.assertEqual((status, go), (0, "false"), out)
-                self.assertIn("no assessment asks for a fix", out)
+                self.assertIn("that assessment does not ask for a fix", out)
+
+    def test_the_review_finishing_does_not_ask_twice_about_a_commit(self):
+        status, go, out = self.reviewed(comments=[assessed("do-not-merge"), said("attempt")])
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn("already been asked", out)
+
+    def test_the_owner_can_ask_again_for_a_fix_from_the_assessment(self):
+        """After a freeze, say: nothing else looks at the assessment again."""
+        status, go, out = self.passed(event="issue_comment", comment="@claude try again",
+                                      comments=[assessed("do-not-merge"), said("attempt")])
+        self.assertEqual((status, go), (0, "true"), out)
+        self.assertEqual(self.gh.outputs["why"], "assessment")
 
 
 class Report(unittest.TestCase):

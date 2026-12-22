@@ -37,13 +37,12 @@ Below version 1.0 a package may break things in a minor release, so a new 0.x ve
 
 1. **It is tested like any update**, on its preview, including the real show build.
 2. **The gate holds it.** `maintenance-gate` goes red, with a `needs-review` job saying which version step and why. Red here means "held", not "broken".
-3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of three recommendations.
+3. **Claude assesses it** (`dependency-review.yml`) and comments on the pull request: what changed, whether a breaking change touches anything this repository uses, and one of two recommendations. There is no "not sure": what Claude cannot confirm is safe counts as do not merge.
 
 | Recommendation | What happens next |
 |---|---|
 | Looks safe to merge | Held for you to merge. With `review.release: true` in the policy, and passing tests, it is released instead (below). |
-| Look closer | Held for you. Claude could not tell; the comment says what to check. |
-| Do not merge | The fix loop asks Claude to fix what the assessment named, though the tests passed. The fixed commit is tested and assessed again. |
+| Do not merge | The fix loop asks Claude to fix what the assessment named, though the tests passed. A fixed commit is tested and assessed again. If Claude finds nothing it can fix, it says so and the update is left for you. |
 
 If its tests fail, the fix loop runs as it does for any update.
 
@@ -61,7 +60,7 @@ Know what that removes. Claude reads release notes written by the package's main
 
 An update held for review is not tested again each day. To have it tested and assessed afresh, comment `@dependabot recreate`.
 
-To switch the assessment off, remove the `review` block from the policy. Such updates are then tested and held, with no comment and no fix.
+To switch the assessment off, remove the `review` block from the policy. Such updates are then tested and held, with no comment. One that fails its tests is still given to the fix loop.
 
 ## The freeze
 

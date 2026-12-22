@@ -31,4 +31,4 @@ A fix that does any of these is refused by a check you cannot change, and wastes
 ## Your answer
 
 - `fixed`: true only if you committed a change and believe it addresses the cause.
-- `summary`: two or three plain sentences. Say what broke, why, and what you changed, or why you changed nothing.
+- `summary`: two or three plain sentences. Say what broke, why, and what you changed, or why you changed nothing. It is posted on the pull request, in public: say what the update needed and what you changed. Do not describe any other weakness or bug in this repository's code.

@@ -21,10 +21,16 @@ type State =
 
 export default function LikeTrackButton({ uri }: Props) {
   const [state, setState] = useState<State>({ kind: "checking" });
+  // Back to "checking" as soon as the track changes, before the effect below
+  // has looked the new one up.
+  const [checkedUri, setCheckedUri] = useState(uri);
+  if (checkedUri !== uri) {
+    setCheckedUri(uri);
+    setState({ kind: "checking" });
+  }
 
   useEffect(() => {
     let cancelled = false;
-    setState({ kind: "checking" });
     void (async () => {
       const token = await getAccessToken();
       if (!token || cancelled) {

@@ -61,14 +61,6 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
   useEffect(() => {
     userPickedRef.current = userPicked;
   }, [userPicked]);
-  // Follow the browser SDK device until the listener picks one explicitly.
-  // After a remount the SDK registers a new device id; without this, a stale
-  // selectedDeviceId from the device list causes "Device not found" on play.
-  useEffect(() => {
-    if (!userPicked && sdkDeviceId) {
-      setSelectedDeviceId(sdkDeviceId);
-    }
-  }, [sdkDeviceId, userPicked]);
   const pollRef = useRef<() => void>(() => {});
   const sdkGenerationRef = useRef(0);
 
@@ -96,6 +88,11 @@ export default function WebPlayer({ show, onNowPlaying }: Props) {
       player.addListener("ready", ({ device_id }) => {
         if (generation !== sdkGenerationRef.current) return;
         setSdkDeviceId(device_id);
+        // Follow the browser SDK device until the listener picks one
+        // explicitly. After a remount the SDK registers a new device id;
+        // without this, a stale selectedDeviceId from the device list causes
+        // "Device not found" on play.
+        if (!userPickedRef.current) setSelectedDeviceId(device_id);
         setStatus("Ready");
       });
       player.addListener("not_ready", () => setStatus("Browser device offline"));

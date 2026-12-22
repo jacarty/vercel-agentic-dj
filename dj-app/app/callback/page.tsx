@@ -1,11 +1,32 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { handleCallback } from "@/lib/spotify-auth";
 
+const subscribe = () => () => {};
+
+// What the query string alone says went wrong, or null when it carries a code.
+function queryError(search: string): string | null {
+  const params = new URLSearchParams(search);
+  return (
+    params.get("error") ||
+    (params.get("code") ? null : "No authorization code returned.")
+  );
+}
+
 export default function Callback() {
-  const [error, setError] = useState<string | null>(null);
+  // Set only when exchanging the code fails; a bad query string is read
+  // straight from the URL below.
+  const [exchangeError, setExchangeError] = useState<string | null>(null);
   const ran = useRef(false);
+  // Null on the server and during hydration, where there is no URL to read.
+  const search = useSyncExternalStore(
+    subscribe,
+    () => window.location.search,
+    () => null,
+  );
+  const error =
+    (search === null ? null : queryError(search)) ?? exchangeError;
 
   useEffect(() => {
     // React StrictMode runs effects twice in dev. The auth code and PKCE
@@ -13,23 +34,14 @@ export default function Callback() {
     if (ran.current) return;
     ran.current = true;
 
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const authError = params.get("error");
-
-    if (authError) {
-      setError(authError);
-      return;
-    }
-    if (!code) {
-      setError("No authorization code returned.");
-      return;
-    }
+    if (queryError(window.location.search)) return;
+    const code = new URLSearchParams(window.location.search).get("code");
+    if (!code) return;
 
     handleCallback(code)
       .then(() => window.location.replace("/"))
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : String(e)),
+        setExchangeError(e instanceof Error ? e.message : String(e)),
       );
   }, []);
 

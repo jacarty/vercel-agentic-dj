@@ -7,6 +7,7 @@ import {
   loadPersistedShow,
   persistShow,
 } from "@/lib/show-persistence";
+import { useHydrated } from "@/lib/use-hydrated";
 import WebPlayer from "@/components/WebPlayer";
 import ShowBuilder from "@/components/ShowBuilder";
 import ShowView from "@/components/ShowView";
@@ -26,19 +27,15 @@ export default function Home() {
   // (which drives playback) and ShowView (which renders + highlights) see them.
   const [show, setShow] = useState<Show | null>(null);
   const [nowPlayingUri, setNowPlayingUri] = useState<string | null>(null);
-  // Client-only gate: restore persisted show after hydration so SSR and first
-  // paint stay aligned.
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => {
-    setHydrated(true);
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
+  // Client-only gate: restore the persisted show once, on the first render
+  // after hydration, so SSR and first paint stay aligned.
+  const hydrated = useHydrated();
+  const [restoreChecked, setRestoreChecked] = useState(false);
+  if (hydrated && !restoreChecked) {
+    setRestoreChecked(true);
     const restored = loadPersistedShow();
     if (restored) setShow(restored);
-  }, [hydrated]);
+  }
 
   useEffect(() => {
     // Keep the whole flow on 127.0.0.1 so the PKCE verifier in localStorage

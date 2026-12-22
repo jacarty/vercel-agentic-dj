@@ -227,6 +227,18 @@ class Versions(Repo, unittest.TestCase):
         with open(gh_output) as f:
             return status, out, f.read()
 
+    def assertNeedsReview(self, message, *reasons):
+        """Sound, so the check goes on and the update is tested; but a person
+        decides, and the gate is told why."""
+        status, out, output = self.security(message)
+        self.assertEqual(status, 0, out)
+        self.assertIn("**Needs review.**", out)
+        self.assertNotIn("**Passed.**", out)
+        told = output.split("review<<", 1)[1].split("\n", 1)[1]
+        for reason in reasons:
+            self.assertIn(reason, told)
+        return told
+
     def test_minor_and_patch_updates_pass(self):
         status, out, output = self.security(labelled("patch", "minor"))
         self.assertEqual(status, 0, out)
@@ -237,31 +249,37 @@ class Versions(Repo, unittest.TestCase):
         status, out, output = self.security(message)
         self.assertEqual((status, output), (0, "security=true\n"), out)
 
-    def test_a_major_update_is_held(self):
+    def test_a_major_update_needs_review(self):
         for kinds in (("major",), ("patch", "major")):
             with self.subTest(kinds):
                 git(self.repo, "reset", "-q", "--hard", self.base)
-                status, out = self.update(labelled(*kinds))
-                self.assertEqual(status, 1, out)
-                self.assertIn("major version update", out)
+                self.assertNeedsReview(labelled(*kinds), "It is a major version update.")
 
     def test_a_commit_without_dependabots_details_is_held(self):
         status, out = self.update("bump x from 1.2.3 to 1.2.4")
         self.assertEqual(status, 1, out)
         self.assertIn("update details are missing", out)
 
-    def test_a_new_0x_version_is_held_whatever_its_label(self):
-        status, out = self.update(labelled("minor", title="Bump x from 0.4.1 to 0.5.0"))
-        self.assertEqual(status, 1, out)
-        self.assertIn("new 0.x version", out)
+    def test_a_new_0x_version_needs_review_whatever_its_label(self):
+        self.assertNeedsReview(labelled("minor", title="Bump x from 0.4.1 to 0.5.0"), "new 0.x version (0.4.1 to 0.5.0)")
+
+    def test_an_update_that_needs_no_review_says_so_to_the_gate(self):
+        status, out, output = self.security(labelled("patch", title="Bump x from 1.2.3 to 1.2.4"))
+        self.assertEqual(status, 0, out)
+        self.assertNotIn("review", output)
+
+    def test_every_reason_is_given_once(self):
+        told = self.assertNeedsReview(
+            labelled("major", "minor", title="Bump the group\n\nUpdates `a` from 1.0.0 to 2.0.0\nUpdates `b` from 0.5.7 to 0.8.7"),
+            "It is a major version update.", "new major version (1.0.0 to 2.0.0)", "new 0.x version (0.5.7 to 0.8.7)")
+        lines = [line for line in told.splitlines() if line and not line.startswith("end-")]
+        self.assertEqual(len(lines), len(set(lines)))
 
     def test_a_0x_patch_passes(self):
         self.assertEqual(self.update(labelled("patch", title="Bump x from 0.4.1 to 0.4.2"))[0], 0)
 
-    def test_a_label_that_disagrees_with_the_versions_is_held(self):
-        status, out = self.update(labelled("patch", title="Bump x from 1.2.3 to 2.0.0"))
-        self.assertEqual(status, 1, out)
-        self.assertIn("new major version (1.2.3 to 2.0.0)", out)
+    def test_a_label_that_disagrees_with_the_versions_needs_review(self):
+        self.assertNeedsReview(labelled("patch", title="Bump x from 1.2.3 to 2.0.0"), "new major version (1.2.3 to 2.0.0)")
 
     # A security update carries no label: it is read from "from X to Y".
 
@@ -283,14 +301,10 @@ class Versions(Repo, unittest.TestCase):
                     "Updates `b` from 16.2.9 to 16.5.3\n\n---\nupdated-dependencies:\n"
                     "- dependency-name: a\n  dependency-version: 0.35.6\n  dependency-type: indirect\n"
                     "- dependency-name: b\n  dependency-version: 16.5.3\n  dependency-type: direct:production\n...\n")
-        status, out = self.update(together)
-        self.assertEqual(status, 1, out)
-        self.assertIn("new 0.x version (0.34.5 to 0.35.6)", out)
+        self.assertNeedsReview(together, "new 0.x version (0.34.5 to 0.35.6)")
 
-    def test_a_security_update_to_a_new_major_is_held(self):
-        status, out = self.update(labelled(None, title="Bump x from v1.2.3 to v2.0.0."))
-        self.assertEqual(status, 1, out)
-        self.assertIn("new major version", out)
+    def test_a_security_update_to_a_new_major_needs_review(self):
+        self.assertNeedsReview(labelled(None, title="Bump x from v1.2.3 to v2.0.0."), "new major version (1.2.3 to 2.0.0)")
 
     def test_an_unlabelled_update_that_names_no_versions_is_held(self):
         status, out = self.update(labelled(None))
@@ -310,11 +324,9 @@ class Versions(Repo, unittest.TestCase):
         self.assertEqual(status, 1, out)
         self.assertIn("abc1234 could not be read", out)
 
-    def test_a_labelled_0x_minor_with_no_step_to_read_is_held(self):
+    def test_a_labelled_0x_minor_with_no_step_to_read_needs_review(self):
         message = labelled("minor", version="0.5.0", title="Update x requirement\n\nUpdates the requirements on x to permit the latest version.")
-        status, out = self.update(message)
-        self.assertEqual(status, 1, out)
-        self.assertIn("new 0.x version", out)
+        self.assertNeedsReview(message, "new 0.x version")
 
     def test_a_labelled_minor_above_1_with_no_step_passes(self):
         message = labelled("minor", version="1.5.0", title="Update x requirement\n\nUpdates the requirements on x to permit the latest version.")
@@ -330,9 +342,13 @@ class Versions(Repo, unittest.TestCase):
 
     def test_every_step_in_a_grouped_update_is_read(self):
         body = labelled("patch", "patch", title="Bump the group\n\nUpdates `a` from 1.0.0 to 1.0.1\nUpdates `b` from 3.0.0 to 4.0.0")
-        status, out = self.update(body)
+        self.assertNeedsReview(body, "new major version (3.0.0 to 4.0.0)")
+
+    def test_a_hold_still_wins_over_a_review(self):
+        """A major version beside something that cannot be classified is held outright."""
+        status, out = self.update(labelled("major", None, title="Bump the group\n\nUpdates `a` from 1.0.0 to 2.0.0"))
         self.assertEqual(status, 1, out)
-        self.assertIn("3.0.0 to 4.0.0", out)
+        self.assertIn("**Held for a person.**", out)
 
 
 
@@ -385,7 +401,11 @@ class FixRules(Repo, unittest.TestCase):
         self.write("package-lock.json", lock("2.0.0"))
         self.update = self.commit(labelled("major"))
         self.fix()
-        self.assertHeld("major version update")
+        # A major version with a fix on top is still for review, and the fix is still checked.
+        status, out = self.run_rules()
+        self.assertEqual(status, 0, out)
+        self.assertIn("**Needs review.**", out)
+        self.assertIn("Fix: 1 commit(s)", out)
 
     def test_a_fix_may_not_change_what_an_update_may(self):
         for path in ("package.json", "package-lock.json"):

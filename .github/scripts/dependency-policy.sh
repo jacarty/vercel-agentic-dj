@@ -5,12 +5,14 @@
 # The update passes only if every changed path is listed, exactly, in
 # ALLOWED_FILES (the manifests from maintenance/policy.yml, one per line),
 # each one is still an ordinary text file, and no dependency moves to a
-# breaking version: a new major, or below 1.0 a new minor. The kind of update
-# is read from what Dependabot writes in its own commits, so no lockfile is
-# read and any language works. Anything else is held for a person: a source
-# file, anything under .github, a manifest in another folder, a deleted
-# manifest, a symlink, a submodule, an executable or a binary file, a major
-# version, or an update Dependabot does not describe.
+# breaking version: a new major, or below 1.0 a new minor. One that does is
+# not held outright: it "needs review", which the gate tests and then leaves
+# for a person, and this script still exits 0. The kind of update is read from
+# what Dependabot writes in its own commits, so no lockfile is read and any
+# language works. Anything else is held for a person: a source file, anything
+# under .github, a manifest in another folder, a deleted manifest, a symlink,
+# a submodule, an executable or a binary file, or an update Dependabot does
+# not describe.
 #
 # An update may also carry fixes: commits that Claude added after Dependabot's
 # own, when the update failed its tests. UPDATE_SHA is then Dependabot's last
@@ -25,8 +27,8 @@
 # policy, never from PR_DIR). Optional: UPDATE_SHA, and with it REPAIR_PATHS
 # (a file, one pattern per line) and MAX_FIX_BYTES.
 #
-# Exit status: 0 the update follows the rules, 1 it is held, 2 the check itself
-# could not run.
+# Exit status: 0 the update follows the rules or needs review (it then writes
+# `review` to GITHUB_OUTPUT), 1 it is held, 2 the check itself could not run.
 set -euo pipefail
 
 PR_DIR="${PR_DIR:?}"
@@ -49,6 +51,11 @@ hold() {
   report "**Held for a person.** $1"
   exit 1
 }
+# A reason this update needs a person to judge it, though it is otherwise
+# sound: it is Dependabot's own, and changes only what an update may. Unlike a
+# hold, the check goes on, so the update is still tested, and it is assessed.
+reasons=""
+review() { reasons="$reasons$1"$'\n'; }
 
 [ -s "$ALLOWED" ] || broken "The list of dependency files ($ALLOWED) is missing or empty."
 pr() { git -C "$PR_DIR" "$@"; }
@@ -94,21 +101,24 @@ fi
 
 # What kind of update it is, from what Dependabot says in its own commits
 # (the gate has already checked those commits are Dependabot's, signed). No
-# lockfile is read, so this works for any language. It passes only if:
-#   - no dependency is labelled a major update;
-#   - every dependency is labelled minor or patch, or (a security update
-#     carries no label) every "from X to Y" in the message is a minor or
-#     patch step between plain x.y.z versions;
-#   - nothing moves to a new 0.x version, which can break like a major one.
+# lockfile is read, so this works for any language.
+#   Held:          an update whose kind cannot be told: no details, no label
+#                  and no "from X to Y" for a dependency, or a version that
+#                  is not plain x.y.z.
+#   Needs review:  a major version, or a new 0.x version, which can break like
+#                  a major one. It is tested and assessed, and a person merges.
+#   Passes:        every dependency moves by a minor or patch step.
 # To be stricter for your language, read your lockfile here.
 merge_base=$(pr merge-base "$BASE_SHA" "$UPDATE") || broken "The update and its base share no history."
 messages=$(pr log --format=%B "$merge_base..$UPDATE")
 named=$(grep -c '^- dependency-name:' <<< "$messages" || true)
 [ "$named" != 0 ] || hold "Dependabot's update details are missing from its commits, so this update cannot be classified."
 if grep -Eq '^[[:space:]]+update-type: version-update:semver-major[[:space:]]*$' <<< "$messages"; then
-  hold "It is a major version update, which a person merges."
+  review "It is a major version update."
 fi
-labelled=$(grep -Ec '^[[:space:]]+update-type: version-update:semver-(minor|patch)[[:space:]]*$' <<< "$messages" || true)
+# How many dependencies carry a label at all. A major one is labelled too: it
+# is for review, above, not something Dependabot left undescribed.
+labelled=$(grep -Ec '^[[:space:]]+update-type: version-update:semver-(major|minor|patch)[[:space:]]*$' <<< "$messages" || true)
 # Every "from X to Y", whatever X and Y are: one that is not a plain version
 # (a commit, a tag with a suffix) is then held below, not passed over.
 steps=$(grep -oE 'from [^[:space:]]+ to [^[:space:]]+' <<< "$messages" | sed -E 's/\.$//' | sort -u || true)
@@ -130,7 +140,7 @@ if awk '/^- dependency-name:/ { version = "" }
         /^[[:space:]]+dependency-version:/ { version = $2 }
         /^[[:space:]]+update-type: version-update:semver-minor/ { if (version ~ /^"?v?0\./) found = 1 }
         END { exit found ? 0 : 1 }' <<< "$messages"; then
-  hold "It moves a dependency to a new 0.x version, which can break like a major one."
+  review "It moves a dependency to a new 0.x version, which can break like a major one."
 fi
 while read -r _ old _ new; do
   [ -n "$old" ] || continue
@@ -141,10 +151,10 @@ while read -r _ old _ new; do
   old_major="${BASH_REMATCH[1]}"; old_minor="${BASH_REMATCH[2]}"
   if ! [[ "$new" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then hold "The version $new could not be read."; fi
   if [ "$old_major" != "${BASH_REMATCH[1]}" ]; then
-    hold "It moves a dependency to a new major version ($old to $new), which a person merges."
+    review "It moves a dependency to a new major version ($old to $new)."
   fi
   if [ "$old_major" = 0 ] && [ "$old_minor" != "${BASH_REMATCH[2]}" ]; then
-    hold "It moves a dependency to a new 0.x version ($old to $new), which can break like a major one."
+    review "It moves a dependency to a new 0.x version ($old to $new), which can break like a major one."
   fi
   echo "$old to $new"
 done <<< "$steps"
@@ -152,7 +162,17 @@ done <<< "$steps"
 # A security update skips Dependabot's cool-down, so the gate makes it wait.
 if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "security=$security" >> "$GITHUB_OUTPUT"; fi
 
-report "**Passed.** No dependency moves to a breaking version, and the update changes only listed dependency files: $(echo "$files" | tr '\n' ' ')"
+reasons=$(sed '/^$/d' <<< "$reasons" | sort -u)
+if [ -n "$reasons" ]; then
+  report "**Needs review.** The update is Dependabot's own and changes only listed dependency files, but a person decides whether to merge it: $(tr '\n' ' ' <<< "$reasons")"
+  # Handed to the gate, which tests the update and then holds it for a person.
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    mark="end-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    { echo "review<<$mark"; echo "$reasons"; echo "$mark"; } >> "$GITHUB_OUTPUT"
+  fi
+else
+  report "**Passed.** No dependency moves to a breaking version, and the update changes only listed dependency files: $(echo "$files" | tr '\n' ' ')"
+fi
 
 # The fixes, if any: every commit after Dependabot's last.
 [ "$UPDATE" != "$HEAD_SHA" ] || exit 0

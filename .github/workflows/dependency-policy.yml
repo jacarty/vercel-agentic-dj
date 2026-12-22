@@ -24,6 +24,10 @@ on:
       # Whether it is a security update, which the gate makes wait.
       security:
         value: ${{ jobs.rules.outputs.security }}
+      # Why the update needs a person to judge it (a major or new 0.x
+      # version), one reason per line. Empty when it does not.
+      review:
+        value: ${{ jobs.rules.outputs.review }}
 
 permissions: {}
 
@@ -35,6 +39,7 @@ jobs:
       contents: read
     outputs:
       security: ${{ steps.rules.outputs.security }}
+      review: ${{ steps.rules.outputs.review }}
     steps:
       # The policy and the script, from the default branch.
       - name: Check out the policy and the script

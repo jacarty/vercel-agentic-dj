@@ -105,7 +105,7 @@ class Gate(unittest.TestCase):
         gate = self.jobs["gate"]
         self.assertEqual(gate["name"], REQUIRED)
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(set(gate["needs"]), {"scope", "policy", "smoke"})
+        self.assertEqual(set(gate["needs"]), {"scope", "policy", "smoke", "review"})
         self.assertEqual(gate["permissions"], {"issues": "read"})
 
     def test_the_result_reads_each_job_it_depends_on(self):
@@ -115,12 +115,25 @@ class Gate(unittest.TestCase):
         self.assertEqual(env["POLICY"], "${{ needs.policy.result }}")
         self.assertEqual(env["SMOKE"], "${{ needs.smoke.result }}")
         self.assertEqual(env["HOST"], "${{ needs.scope.outputs.host }}")
+        self.assertEqual(env["REVIEW"], "${{ needs.policy.outputs.review }}")
         # Whether to wait comes from the rules, and since when from GitHub's own record.
         self.assertEqual(env["SECURITY"], "${{ needs.policy.outputs.security }}")
         self.assertEqual(env["OPENED"], "${{ github.event.pull_request.created_at }}")
         rules = workflow("dependency-policy.yml")
         self.assertEqual(rules["on"]["workflow_call"]["outputs"]["security"]["value"], "${{ jobs.rules.outputs.security }}")
-        self.assertEqual(rules["jobs"]["rules"]["outputs"], {"security": "${{ steps.rules.outputs.security }}"})
+        self.assertEqual(rules["on"]["workflow_call"]["outputs"]["review"]["value"], "${{ jobs.rules.outputs.review }}")
+        self.assertEqual(rules["jobs"]["rules"]["outputs"], {"security": "${{ steps.rules.outputs.security }}",
+                                                             "review": "${{ steps.rules.outputs.review }}"})
+
+    def test_an_update_that_needs_review_fails_a_job_of_its_own(self):
+        """The daily re-check and the review workflow both know it by this job."""
+        review = self.jobs["review"]
+        self.assertEqual(review["name"], "needs-review")
+        self.assertEqual(review["if"], "always() && needs.policy.result == 'success' && needs.policy.outputs.review != ''")
+        self.assertEqual(set(review["needs"]), {"scope", "policy", "smoke"})
+        self.assertEqual(review["permissions"], {})
+        self.assertEqual(step("maintenance-gate.yml", "review", "Say why a person decides")["env"],
+                         {"REVIEW": "${{ needs.policy.outputs.review }}", "SMOKE": "${{ needs.smoke.result }}"})
 
     def test_the_kind_comes_from_the_scope_step(self):
         self.assertEqual(self.jobs["scope"]["outputs"], {"kind": "${{ steps.kind.outputs.kind }}",

@@ -55,6 +55,9 @@ sites:
         status: 400
         contains: Name is required
 
+review:
+  assess: claude
+
 repair:
   paths:
     - "api/**"

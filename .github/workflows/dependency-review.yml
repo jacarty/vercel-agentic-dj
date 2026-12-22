@@ -1,0 +1,260 @@
+# The review step. A Dependabot update that moves a dependency to a new major
+# or new 0.x version is not merged for the owner: the maintenance gate tests
+# it, then holds it. This workflow asks Claude to assess it, and posts the
+# assessment on the pull request: what changed, whether it touches anything
+# this repository uses, and a recommendation.
+#
+# It is advice. It changes nothing and merges nothing: the gate stays failed,
+# and the owner reads the assessment and decides.
+#
+# It starts when the gate finishes. Three jobs, kept apart on purpose:
+#   prepare  decides, from GitHub, whether an assessment is due. Holds no secret.
+#   claude   holds Claude's sign-in. It can read and search files. It cannot
+#            edit, commit, run a shell or use the network.
+#   report   posts what Claude said, as text.
+#
+# It runs on workflow_run, so this file, the prompt and the policy always come
+# from the default branch. Nothing from the update is run.
+#
+# Setup, once per repository: the Claude GitHub App installed, and the secret
+# CLAUDE_CODE_OAUTH_TOKEN, made with `claude setup-token`.
+# To switch it off: remove the review block from the policy.
+name: Dependency review
+
+on:
+  workflow_run:
+    workflows: ['Maintenance gate']
+    types: [completed]
+
+permissions: {}
+
+# One at a time for each pull request.
+concurrency:
+  group: dependency-review-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    # Never on a re-run of this workflow: Claude only runs first time.
+    if: github.run_attempt == 1 && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+      pr: ${{ steps.decide.outputs.pr }}
+      sha: ${{ steps.decide.outputs.sha }}
+      run: ${{ steps.decide.outputs.run }}
+      head_ref: ${{ steps.decide.outputs.head_ref }}
+      base_sha: ${{ steps.decide.outputs.base_sha }}
+      tests: ${{ steps.decide.outputs.tests }}
+      prompt: ${{ steps.decide.outputs.prompt }}
+    steps:
+      - name: Check out the policy and the prompt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+
+      - name: Decide whether an assessment is due
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          stop() {
+            say "No assessment: $1"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          # No review block in the policy means this step is off.
+          on=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).key?("review")' .github/maintenance/policy.yml) ||
+            stop "the policy could not be read."
+          [ "$on" = true ] || stop "the policy has no review block, so assessments are off."
+
+          [ "$RUN_EVENT" = pull_request_target ] || stop "that run of the gate was not for a pull request."
+          export sha="$RUN_SHA"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || stop "the commit could not be read."
+          gh api "repos/$GH_REPO/commits/$sha/pulls" --jq '[.[] | select(.state == "open" and .head.sha == env.sha)]' > "$RUNNER_TEMP/pulls.json"
+          [ "$(jq 'length' "$RUNNER_TEMP/pulls.json")" = 1 ] || stop "the commit is not the head of exactly one open pull request."
+          pull() { jq -r ".[0] | $1" "$RUNNER_TEMP/pulls.json"; }
+          pr=$(pull .number)
+          [ "$(pull .user.login)" = 'dependabot[bot]' ] || stop "the pull request was not opened by Dependabot."
+          [ "$(pull .head.repo.full_name)" = "$GH_REPO" ] || stop "the pull request comes from another repository."
+          [ "$(pull .base.ref)" = "$DEFAULT_BRANCH" ] || stop "the pull request is not into $DEFAULT_BRANCH."
+
+          # What the gate decided, job by job. An assessment is due only when
+          # the gate knew the update for Dependabot's own, the rules found it
+          # sound, and its needs-review job said a person must decide.
+          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]' | jq -s . > "$RUNNER_TEMP/jobs.json"
+          job() { jq -r --arg name "$1" '[.[] | select(.name == $name)][0].conclusion // "none"' "$RUNNER_TEMP/jobs.json"; }
+          [ "$(job scope)" = success ] || stop "the gate held the pull request before the rules."
+          [ "$(job 'policy / rules')" = success ] || stop "the fixed rules held the update outright."
+          [ "$(job needs-review)" = failure ] || stop "the update was not held for review."
+
+          # Once for each commit.
+          notes=$(gh api --paginate "repos/$GH_REPO/issues/$pr/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+          if grep -qF "dependency-review:assessed:$sha" <<< "$notes"; then stop "this commit has already been assessed."; fi
+
+          # How the preview tests ended: the test step if it ran, else the job.
+          tests=$(jq -r '[.[] | select(.name == "smoke / preview")][0] as $job
+            | ($job.steps // [] | map(select(.name == "Run the smoke tests"))[0].conclusion) // $job.conclusion // "none"' "$RUNNER_TEMP/jobs.json")
+          case "$tests" in success | failure | skipped | cancelled | none) ;; *) tests=none ;; esac
+
+          delimiter="PROMPT_$(openssl rand -hex 16)"
+          {
+            echo "go=true"
+            echo "pr=$pr"
+            echo "sha=$sha"
+            echo "run=$RUN_ID"
+            echo "head_ref=$(pull .head.ref)"
+            echo "base_sha=$(pull .base.sha)"
+            echo "tests=$tests"
+            echo "prompt<<$delimiter"
+            cat .github/maintenance/review-prompt.md
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+          say "Claude is asked to assess #$pr (preview tests: $tests)."
+
+  claude:
+    needs: prepare
+    if: needs.prepare.outputs.go == 'true' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write # how the action signs in as Claude's GitHub app
+    outputs:
+      answer: ${{ steps.claude.outputs.structured_output }}
+    steps:
+      # The update's branch, as files for Claude to read. Nothing in it is
+      # run, and no credential is left in it.
+      - name: Check out the update
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.head_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect the update's details
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          RUN: ${{ needs.prepare.outputs.run }}
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+          TESTS: ${{ needs.prepare.outputs.tests }}
+        run: |
+          set -euo pipefail
+          # The branch must still be where the gate held it.
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::The update's branch moved on since the gate ran."; exit 1; }
+          mkdir -p .review-context
+          gh api "repos/$GH_REPO/pulls/$PR" --jq '{title, body}' > .review-context/pr.json
+          git diff --no-ext-diff --no-textconv --no-renames "$BASE_SHA...$SHA" | head -c 400000 > .review-context/update.patch || true
+          # Why it was held: the lines the gate's needs-review job printed.
+          gh run view "$RUN" --log > "$RUNNER_TEMP/gate.log" || : > "$RUNNER_TEMP/gate.log"
+          { grep -F $'needs-review\t' "$RUNNER_TEMP/gate.log" || true; } | cut -f3- | sed -E 's/^[0-9TZ:.-]+ //' |
+            { grep -E '^(\*\*Needs review|- )' || true; } | head -n 40 > .review-context/reasons.txt
+          [ -s .review-context/reasons.txt ] || echo "A major or new 0.x version (the gate's own reasons could not be read)." > .review-context/reasons.txt
+          {
+            case "$TESTS" in
+              success) echo "The smoke tests ran against this update's preview deployment and passed." ;;
+              failure) echo "The smoke tests ran against this update's preview deployment and FAILED. The end of the failed log follows." ;;
+              *) echo "The smoke tests did not run against this update ($TESTS): no preview was tested." ;;
+            esac
+            if [ "$TESTS" = failure ]; then
+              echo
+              { gh run view "$RUN" --log-failed || true; } | tail -n 200
+            fi
+          } > .review-context/tests.txt
+
+      - name: Claude assesses the update
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The gate run that starts this was itself started by Dependabot's commit.
+          allowed_bots: "dependabot[bot]"
+          prompt: ${{ needs.prepare.outputs.prompt }}
+          # What confines Claude here: it can read and search, and nothing
+          # else. No edits, no commits, no shell, no network. In the default
+          # permission mode, whatever no rule below allows is denied.
+          claude_args: |
+            --permission-mode default
+            --max-turns 40
+            --allowedTools "Read,Grep,Glob"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["recommendation","summary"],"properties":{"recommendation":{"type":"string","enum":["merge","look-closer","do-not-merge"]},"summary":{"type":"string"}}}'
+
+  report:
+    needs: [prepare, claude]
+    if: always() && needs.prepare.outputs.go == 'true' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post the assessment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TESTS: ${{ needs.prepare.outputs.tests }}
+          CLAUDE: ${{ needs.claude.result }}
+          ANSWER: ${{ needs.claude.outputs.answer }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # Claude's words are text to show, never to act on: no backticks, a
+          # limit, and nothing that reads as one of this workflow's own notes.
+          summary=$(printf '%s' "$ANSWER" | jq -r '.summary // empty' 2>/dev/null | tr -d '`' | sed -e 's/dependency-review:/dependency-review /g' -e 's/dependency-repair:/dependency-repair /g' -e 's/<!--//g' | head -c 3000) || summary=""
+          verdict=$(printf '%s' "$ANSWER" | jq -r '.recommendation // empty' 2>/dev/null) || verdict=""
+          # The pull request must still be at the commit that was assessed.
+          head=$(gh pr view "$PR" --json headRefOid --jq '.headRefOid')
+          if [ "$head" != "$SHA" ]; then
+            echo "The pull request moved on while Claude worked, so nothing is posted. The gate decides on the new commit." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$verdict" in
+            merge) line="**Claude's assessment: looks safe to merge.**" ;;
+            look-closer) line="**Claude's assessment: look closer before merging.**" ;;
+            do-not-merge) line="**Claude's assessment: do not merge as it is.**" ;;
+            *) line="" ;;
+          esac
+          case "$TESTS" in
+            success) tested="The preview smoke tests passed." ;;
+            failure) tested="The preview smoke tests failed." ;;
+            *) tested="The preview smoke tests did not run." ;;
+          esac
+          {
+            if [ "$CLAUDE" = success ] && [ -n "$line" ] && [ -n "$summary" ]; then
+              echo "$line $tested"
+              echo
+              echo '```text'
+              echo "$summary"
+              echo '```'
+              echo
+              echo "This is advice from an AI reading the release notes and this repository's code. It is held for you either way: read it, check what it flags, and merge or close."
+            else
+              echo "**No assessment.** Claude could not run, or did not finish. $tested This update is still held for you. If Claude's sign-in token has expired or its allowance is used up, no update will be assessed until that is put right."
+            fi
+            echo
+            echo "Run: $RUN_URL"
+            echo "<!-- dependency-review:assessed:$SHA -->"
+          } > "$RUNNER_TEMP/note.md"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/note.md"

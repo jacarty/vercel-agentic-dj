@@ -21,7 +21,7 @@
 #   - Dependabot alerts and security updates
 #   - private vulnerability reporting (the form SECURITY.md links to; public
 #     repos only)
-#   - what unattended dependency updates need (patching/README.md): auto-merge
+#   - what unattended dependency updates need (docs/dependency-maintenance.md): auto-merge
 #     allowed, and GitHub Actions allowed to create and approve pull requests.
 #     It asks first, every run: enable, disable, or leave as they are. With no
 #     answer (a run with nobody at the keyboard) they are left as they are.
@@ -188,7 +188,7 @@ FIXES_NOW=$(enabled_state "repos/$REPO/automated-security-fixes")
 if [ "$PRIVATE" = 1 ]; then PVR_NOW=n/a; else PVR_NOW=$(enabled_state "repos/$REPO/private-vulnerability-reporting"); fi
 
 # ── Unattended dependency updates: asked, never assumed ──
-echo "Unattended dependency updates (patching/README.md):"
+echo "Unattended dependency updates (docs/dependency-maintenance.md):"
 AUTO_NOW=$(field allow_auto_merge)
 APPROVE_NOW=$(gh api "repos/$REPO/actions/permissions/workflow" \
     -q 'if .can_approve_pull_request_reviews then "on" else "off" end' 2>/dev/null) || APPROVE_NOW=unknown

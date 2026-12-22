@@ -1,0 +1,78 @@
+# The settings for unattended dependency updates. The workflows read this
+# file from the default branch, never from a pull request.
+# docs/dependency-maintenance.md explains how it all runs.
+#
+# A block that is present is on. A block that is left out is off.
+
+# The gate's check name. The branch ruleset requires it.
+required_check: maintenance-gate
+
+# This repository's own CI check: lint, type check and unit tests
+# (.github/workflows/ci.yml). The branch ruleset requires it too, and
+# auto-merge is switched on only if it does.
+ci_checks:
+  - ci
+
+# The only files an update may change. An update that touches anything else
+# is held for a person, and a fix may never change one of these.
+manifests:
+  - dj-app/package.json
+  - dj-app/package-lock.json
+
+# The Node version the pipeline's own browser tests run on, as an exact
+# version. It is kept up by hand: Dependabot does not change it.
+node: 24.24.0
+
+# Where the site is deployed, and how long the gate waits for Vercel to
+# deploy a preview of an update (1 to 20 minutes).
+host:
+  provider: vercel
+  wait_minutes: 10
+
+sites:
+  - name: dj-app
+    repo: jacarty/vercel-agentic-dj
+    folder: dj-app
+    # The start of every preview address Vercel gives this project
+    # (dj-<random>-<team>.vercel.app). The Vercel project itself is named
+    # dj-app; the addresses use the shorter name, and a preview is only
+    # trusted at an address that starts with this.
+    project: dj
+    url: https://dj-app.jamescarty.co.uk
+    # The GitHub secret holding Vercel's Protection Bypass for Automation
+    # token, set as an Actions secret and as a Dependabot secret. Vercel also
+    # gives the same value to each deployment, which the show route uses to
+    # call its own agent on a protected preview.
+    bypassSecret: VERCEL_AUTOMATION_BYPASS_SECRET
+    # No signIn: Spotify sign-in happens in the browser with a real account
+    # and cannot be automated.
+    checks:
+      - path: "/"
+        title: Agentic Radio DJ
+        selectors:
+          - "#brief"
+      # A real build, as a guest: the agent plans, searches Spotify and
+      # finalises a show. This is what breaks when the agent framework or the
+      # AI packages change, while the page still loads. It costs one small
+      # model run each time, so it asks for the shortest show the app allows.
+      - name: "a guest can build a four-track show"
+        path: "/api/show"
+        raw: true
+        method: POST
+        body:
+          brief: "Upbeat indie guitar pop for a sunny morning\n\nProgramme exactly 4 tracks."
+          count: 4
+        timeoutSeconds: 150
+        contains: '"type":"show"'
+
+# The fix loop. When an update fails its preview tests, Claude is asked for a
+# fix (workflows/dependency-repair.yml). paths: the only files a fix may
+# change, and only ones that already exist. max_attempts: how many times it is
+# asked for one update. A fixed update never merges by itself.
+repair:
+  paths:
+    - "dj-app/app/**"
+    - "dj-app/agent/**"
+    - "dj-app/components/**"
+    - "dj-app/lib/**"
+  max_attempts: 2

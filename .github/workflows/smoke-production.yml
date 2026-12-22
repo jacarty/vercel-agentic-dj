@@ -1,0 +1,362 @@
+# Verifies the live site, and recovers when it fails.
+#
+#   after every production deployment   smoke tests against the public site
+#   every day, and on demand            the same tests, in case it broke by itself
+#
+# On a failure it opens a `freeze-updates` issue and freezes releases: auto-merge
+# is switched off on every open update, and stays off while the issue is open.
+# If the failed deployment was a Dependabot update, it is reverted through a
+# pull request for the owner to merge (.github/scripts/revert-deploy.sh).
+name: Smoke (production)
+
+on:
+  deployment_status:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # A repository with no website has no host in its policy, and nothing to
+  # test here. If the policy cannot be read, the tests run, and fail on it.
+  site:
+    if: >-
+      github.event_name != 'deployment_status' ||
+      (startsWith(github.event.deployment.environment, 'Production') &&
+       contains(fromJSON('["success", "failure", "error"]'), github.event.deployment_status.state))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      host: ${{ steps.host.outputs.host }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+      - name: See whether the policy names a host
+        id: host
+        run: |
+          host=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).key?("host")' .github/maintenance/policy.yml)
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: smoke-production
+    needs: site
+    # Preview deployments are tested by the maintenance gate, not here. A
+    # production deployment that failed to build is handled too: it is never
+    # tested, but it is an incident like a failed test.
+    if: >-
+      always() && needs.site.outputs.host != 'false' &&
+      (github.event_name != 'deployment_status' ||
+       (startsWith(github.event.deployment.environment, 'Production') &&
+        contains(fromJSON('["success", "failure", "error"]'), github.event.deployment_status.state)))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    concurrency:
+      group: smoke-production-${{ github.event.deployment.sha || github.event_name }}
+      cancel-in-progress: true
+    # No write access to code: this job installs and runs third-party test
+    # dependencies, so it never holds a token that can push.
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      revert: ${{ github.event_name == 'deployment_status' && (steps.test.outcome == 'failure' || steps.built.outcome == 'failure') }}
+      issue: ${{ steps.issue.outputs.number }}
+      reason: ${{ steps.built.outcome == 'failure' && 'build' || 'tests' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      # The sites for the tests and the site lookup, and the Node version. After
+      # a deployment the site lookup names the test user's secrets. On the daily
+      # run every site is tested, and a step can be given only one pair of
+      # secrets, so the sites that sign in must name the same pair.
+      - name: Read the policy
+        id: policy
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          ruby -ryaml -rjson -e '
+            policy = YAML.safe_load(File.read(ARGV[0]))
+            sites = policy.fetch("sites")
+            File.write(".github/sites.json", JSON.pretty_generate("sites" => sites))
+            puts "node=#{policy.fetch("node")}"
+            if ARGV[1] != "deployment_status"
+              pairs = sites.map { |site| site["signIn"] }.compact.map { |sign_in| [sign_in.fetch("emailSecret"), sign_in.fetch("passwordSecret")] }.uniq
+              raise "the sites that sign in name different test-user secrets, and the daily run can read only one pair" if pairs.length > 1
+              puts "email_secret=#{pairs[0][0]}", "password_secret=#{pairs[0][1]}" unless pairs.empty?
+            end' .github/maintenance/policy.yml "$EVENT" >> "$GITHUB_OUTPUT"
+
+      # After a deployment, test the site that was deployed. Otherwise test them all.
+      - name: Find the site that was deployed
+        id: site
+        if: github.event_name == 'deployment_status'
+        run: node .github/scripts/resolve-site.js
+        env:
+          DEPLOY_ENVIRONMENT: ${{ github.event.deployment.environment }}
+          DEPLOY_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+
+      # Nothing is installed or tested for a deployment that never went live.
+      - name: Stop if the deployment failed to build
+        id: built
+        if: github.event_name == 'deployment_status'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATE: ${{ github.event.deployment_status.state }}
+          SHA: ${{ github.event.deployment.sha }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$STATE" = success ]; then exit 0; fi
+          # A build that a newer commit replaced or cancelled is not an
+          # incident: that commit's own deployment is checked in its turn. If
+          # the newest commit cannot be read, this one is taken to be it. The
+          # job then tests the live site as after any deployment; a failure
+          # there is reported against this commit, and the revert script
+          # leaves it alone because the branch has moved on.
+          newest=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq '.sha') || newest=$SHA
+          [[ "$newest" =~ ^[0-9a-f]{40}$ ]] || newest=$SHA
+          if [ "$newest" != "$SHA" ]; then
+            echo "::notice::The deployment of ${SHA:0:7} did not build ($STATE), but $BRANCH has moved on to ${newest:0:7}. Testing the live site as it is."
+            exit 0
+          fi
+          echo "::error::The production deployment failed to build ($STATE)."
+          exit 1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.policy.outputs.node }} # the policy's node
+          cache: npm
+          cache-dependency-path: .github/smoke/package-lock.json
+
+      - working-directory: .github/smoke
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # Production is always tested on the public address, with no bypass token.
+      - name: Run the smoke tests
+        id: test
+        working-directory: .github/smoke
+        run: |
+          set -o pipefail # so a failed test run is not hidden by tee
+          npx playwright test 2>&1 | tee output.txt
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+          BASE_URL: ${{ steps.site.outputs.base_url }}
+          PREVIEW: 'false'
+          # The throwaway test user, for a site whose policy has "signIn": the
+          # secrets that site names, each read by name on its own.
+          SMOKE_USER_EMAIL: ${{ secrets[steps.site.outputs.email_secret || steps.policy.outputs.email_secret] }}
+          SMOKE_USER_PASSWORD: ${{ secrets[steps.site.outputs.password_secret || steps.policy.outputs.password_secret] }}
+
+      # A signed-in check that could not get a session does not fail the
+      # tests on production: reverting an update would not mend the sign-in
+      # provider or a missing secret. In advisory mode no failure of it does.
+      # What it found is reported here, under a label that freezes nothing. This step cannot fail the job either: a failed job
+      # here starts the recovery, which this is not a reason for.
+      - name: Report what the sign-in check could not do
+        if: success() || failure()
+        continue-on-error: true
+        working-directory: .github/smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [ -s advisories.txt ] || exit 0
+          # On the run first, so it is not lost if the issue cannot be written.
+          while IFS= read -r line; do
+            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+            line=${line//'%'/%25}
+            echo "::warning title=Sign-in check::${line//$'\r'/%0D}"
+          done < advisories.txt
+          title="Sign-in check: a problem was reported"
+          {
+            echo "The signed-in smoke check reported a problem on production. Releases are not frozen and nothing is reverted. Close this issue once it is sorted: the next problem opens a new one."
+            echo
+            sed 's/^/- /' advisories.txt
+            echo
+            echo "Run: $RUN_URL"
+          } > "$RUNNER_TEMP/advisory.md"
+          gh label create maintenance-needs-you --color FBCA04 --description "A dependency update is waiting for a person" --force
+          export TITLE="$title"
+          existing=$(gh issue list --label maintenance-needs-you --state open --limit 100 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$RUNNER_TEMP/advisory.md"
+          else
+            gh issue create --title "$title" --label maintenance-needs-you --body-file "$RUNNER_TEMP/advisory.md"
+          fi
+
+      - name: Open, update or close the freeze-updates issue
+        id: issue
+        if: success() || failure() # not when the run was cancelled
+        working-directory: .github/smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          TESTS: ${{ steps.test.outcome }}
+          BUILT: ${{ steps.built.outcome }}
+          SITE: ${{ steps.site.outputs.name || github.event.deployment.environment || 'the live site' }}
+          SHA: ${{ github.event.deployment.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          daily="Daily smoke test: site down"
+          # Matched on the exact title from a plain list: a search can lag and miss it.
+          issues=$(gh issue list --label freeze-updates --state open --limit 100 --json number,title) || issues='[]'
+          numbered() { jq -r --arg title "$1" '[.[] | select(.title == $title)][0].number // empty' <<< "$issues"; }
+          open_daily=$(numbered "$daily")
+          if [ "$TESTS" = success ]; then
+            if [ "$EVENT" != deployment_status ] && [ -n "$open_daily" ]; then
+              gh issue close "$open_daily" --comment "The live site passed its smoke tests: $RUN_URL"
+            fi
+            exit 0
+          fi
+
+          gh label create freeze-updates --color B60205 --description "A live site failed its smoke tests" --force
+          {
+            if [ "$BUILT" = failure ]; then
+              echo "The production deployment of **$SITE** failed to build. The live site was not replaced, so it is still on the version before this one, and it was not tested."
+            elif [ "$TESTS" = failure ]; then
+              echo "The production smoke tests failed for **$SITE**."
+            else
+              echo "The production smoke tests for **$SITE** could not run: the job failed before them (see the run). The site itself was not tested."
+            fi
+            echo
+            if [ "$EVENT" = deployment_status ]; then
+              echo "This followed the deployment of \`${SHA:0:7}\`. If that was a Dependabot update and it failed to build or failed its tests, a pull request that reverts it is opened for you to merge, and a comment below links it. Any other change is left for you."
+              echo
+            fi
+            echo "No update merges itself while this issue is open. Close it once production is healthy."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo '```'
+            { tail -n 60 output.txt 2>/dev/null || echo "(no test output)"; } | tr -d '`'
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          if [ "$EVENT" = deployment_status ]; then
+            title="Site down: $SITE (production deploy ${SHA:0:7})"
+            if [ "$BUILT" = failure ]; then title="Production deploy failed: $SITE (${SHA:0:7})"; fi
+            # A repeated event for the same deployment adds to its issue.
+            existing=$(numbered "$title")
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body-file "$RUNNER_TEMP/body.md"
+              echo "number=$existing" >> "$GITHUB_OUTPUT"
+            else
+              url=$(gh issue create --title "$title" --label freeze-updates --body-file "$RUNNER_TEMP/body.md")
+              echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ -n "$open_daily" ]; then
+            gh issue comment "$open_daily" --body-file "$RUNNER_TEMP/body.md"
+            echo "number=$open_daily" >> "$GITHUB_OUTPUT"
+          else
+            url=$(gh issue create --title "$daily" --label freeze-updates --body-file "$RUNNER_TEMP/body.md")
+            echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # A separate job, so the token that can change the default branch never
+  # meets the smoke-test dependencies. It runs only the default branch's own
+  # script, gh and git. It runs whenever the smoke job failed, even if the
+  # issue itself could not be opened: then it opens one, because the open
+  # issue is what keeps releases frozen.
+  recover:
+    needs: smoke
+    if: always() && needs.smoke.result == 'failure'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: recover-${{ github.event.repository.default_branch }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Only an open freeze-updates issue stops the next update, so there must be
+      # one before anything else. After a deployment the daily issue does not
+      # count: the next passing daily test closes it.
+      - name: Record the incident if no issue is open
+        id: record
+        continue-on-error: true # the freeze and the revert below still have to happen
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          open=$(gh issue list --label freeze-updates --state open --limit 100 --json number,title \
+            --jq '[.[] | select(env.EVENT != "deployment_status" or .title != "Daily smoke test: site down")] | length')
+          [[ "$open" =~ ^[0-9]+$ ]] || { echo "::error::The open freeze-updates issues could not be counted."; exit 1; }
+          if [ "$open" != "0" ]; then exit 0; fi
+          gh label create freeze-updates --color B60205 --description "A live site failed its smoke tests" --force
+          {
+            echo "The production check failed and its own issue could not be opened, so this one records the incident."
+            echo
+            echo "No update merges itself while this issue is open. Close it once production is healthy."
+            echo
+            echo "Run: $RUN_URL"
+          } > "$RUNNER_TEMP/frozen.md"
+          url=$(gh issue create --title "Site down: releases are frozen" --label freeze-updates --body-file "$RUNNER_TEMP/frozen.md")
+          echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
+
+      # An update whose checks have not finished would otherwise still merge
+      # when they do. The freeze-updates issue, opened by now, stops auto-merge
+      # being switched on again until it is closed.
+      - name: Freeze releases
+        id: freeze
+        continue-on-error: true # the revert below still has to happen
+        run: |
+          set -euo pipefail
+          failed=0
+          # Listed first, on its own line, so a failed request stops this step.
+          # Inside the "for" it would be ignored and the loop would do nothing.
+          numbers=$(gh pr list --author 'app/dependabot' --state open --limit 200 --json number,autoMergeRequest \
+            --jq '.[] | select(.autoMergeRequest != null) | .number')
+          for number in $numbers; do
+            gh pr merge "$number" --disable-auto || { echo "::error::Couldn't switch auto-merge off on #$number."; failed=1; }
+          done
+          exit "$failed"
+
+      - if: needs.smoke.outputs.revert == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Revert the update
+        if: needs.smoke.outputs.revert == 'true'
+        run: bash .github/scripts/revert-deploy.sh
+        env:
+          SHA: ${{ github.event.deployment.sha }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          ISSUE: ${{ needs.smoke.outputs.issue || steps.record.outputs.number }}
+          REASON: ${{ needs.smoke.outputs.reason }}
+
+      - name: Fail if releases could not be frozen
+        if: always() && (steps.freeze.outcome == 'failure' || steps.record.outcome == 'failure')
+        env:
+          FREEZE: ${{ steps.freeze.outcome }}
+          RECORD: ${{ steps.record.outcome }}
+        run: |
+          if [ "$FREEZE" = failure ]; then
+            echo "::error::Auto-merge could not be switched off on every open update. Check them by hand."
+          fi
+          if [ "$RECORD" = failure ]; then
+            echo "::error::No freeze-updates issue is open and one could not be opened, so the next update is not held. Open an issue labelled freeze-updates by hand."
+          fi
+          exit 1

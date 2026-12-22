@@ -1,0 +1,235 @@
+# The one required check for a dependency update. It decides what the pull
+# request is, runs the fixed rules and, for a repository with a website, the
+# preview smoke tests, and reports a single result, `maintenance-gate`, which
+# the default branch requires.
+#
+#   a person's pull request   passes: the gate is not for them
+#   a Dependabot update       passes only if it follows the rules, its preview
+#                             passes the smoke tests (with no website: the
+#                             repository's own CI, which the branch requires,
+#                             is the test), no freeze-updates issue is open,
+#                             and a security update has waited 3 days
+#   a Dependabot update that Claude then fixed
+#                             the same, and the fix must keep to the paths the
+#                             policy allows. It is never merged for the owner.
+#   a Dependabot pull request that anyone else has pushed to   held
+#   any other bot's pull request                                held
+#
+# It runs on pull_request_target, so this file, the workflows it calls, the
+# policy and the scripts all come from the base branch, and a pull request
+# cannot rewrite them. That is safe because nothing from the pull request is
+# ever run: its commit is checked out as data and read with git, and the
+# smoke tests run against its deployed preview.
+#
+# GitHub only counts a required check from a run that a pull request event
+# started, so this workflow has no other trigger. To try a held update again,
+# use "Re-run failed jobs" on its run.
+name: Maintenance gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+concurrency:
+  group: maintenance-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      contents: read
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
+      update_sha: ${{ steps.kind.outputs.update_sha }}
+      host: ${{ steps.host.outputs.host }}
+    steps:
+      - name: Check out the policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+
+      # A repository with no website has no preview to test: its policy has
+      # no host. If the policy cannot be read, a preview is asked for.
+      - name: See whether the policy names a host
+        id: host
+        run: |
+          host=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).key?("host")' .github/maintenance/policy.yml) || host=true
+          if [ "$host" != false ]; then host=true; fi
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+
+      - name: Decide what this pull request is
+        id: kind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          done_as() { echo "kind=$1" >> "$GITHUB_OUTPUT"; exit 0; }
+          held() { say "**Held for a person.** $1"; exit 1; }
+
+          if [ "$AUTHOR" != 'dependabot[bot]' ]; then
+            # Only a person's pull request passes as one. Another bot's is held.
+            [ "$AUTHOR_TYPE" != Bot ] || held "A pull request opened by a bot this gate does not know ($AUTHOR)."
+            # A check belongs to a commit, not a pull request. So a second pull
+            # request for a Dependabot update's commit must not pass as "a
+            # person's" and stand in for the update's own result.
+            same=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&per_page=100" \
+              --jq '.[] | select(.user.login == "dependabot[bot]" and .head.sha == env.SHA) | .number' | wc -l | tr -d ' ')
+            [ "$same" = "0" ] || held "This commit is also the head of a Dependabot pull request."
+            say "Not a dependency update: the gate does not apply."
+            done_as person
+          fi
+
+          [ "$HEAD_REPO" = "$GH_REPO" ] || held "A Dependabot pull request from another repository."
+          # Held, not passed: a pass here would stay on the commit, and could
+          # be used if the pull request were pointed at the default branch later.
+          [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || held "A Dependabot pull request that is not into $DEFAULT_BRANCH."
+
+          # Every commit must be Dependabot's own: authored by it, and
+          # committed and signed by GitHub on its behalf. The one exception is
+          # a fix: commits by Claude's GitHub app, signed by GitHub too, after
+          # all of Dependabot's and never between them.
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" \
+            --jq '.[] | {sha, author: (.author.login // ""), committer: (.committer.login // ""), verified: .commit.verification.verified, parents: (.parents // [] | length)}' |
+            jq -s . > "$RUNNER_TEMP/commits.json"
+          [ "$(jq 'length' "$RUNNER_TEMP/commits.json")" -gt 0 ] || held "The pull request's commits could not be read."
+          [ "$(jq -r '.[-1].sha' "$RUNNER_TEMP/commits.json")" = "$SHA" ] || held "The pull request changed while this ran."
+          # "<how many fixes> <Dependabot's last commit>", or nothing if the
+          # commits are in any other shape.
+          shape=$(jq -r '
+            def signed: .committer == "web-flow" and .verified == true;
+            def update: .author == "dependabot[bot]" and signed;
+            def fix: .author == "claude[bot]" and signed and .parents == 1;
+            (map(update) | index(false) // length) as $n
+            | if $n > 0 and (.[$n:] | all(fix)) then "\(length - $n) \(.[$n - 1].sha)" else empty end' "$RUNNER_TEMP/commits.json")
+          [ -n "$shape" ] || held "Someone other than Dependabot has pushed to this Dependabot pull request."
+          read -r fixes update_sha <<< "$shape"
+          if [ "$fixes" = 0 ]; then
+            say "A Dependabot update: the update rules and smoke tests apply."
+            done_as update
+          fi
+          # No more fixes than the policy allows attempts. With no repair
+          # block in the policy the fix loop is off, and a fix is held.
+          limit=$(ruby -ryaml -e '
+            repair = YAML.safe_load(File.read(ARGV[0]))["repair"] || {}
+            limit = Array(repair["paths"]).empty? ? 0 : Integer(repair.fetch("max_attempts", 3))
+            raise "repair.max_attempts must be between 1 and 3" unless limit == 0 || (1..3).cover?(limit)
+            puts limit' .github/maintenance/policy.yml) || held "The policy's repair settings could not be read."
+          [ "$fixes" -le "$limit" ] || held "This update carries $fixes fix(es) by Claude, and the policy allows $limit."
+          echo "update_sha=$update_sha" >> "$GITHUB_OUTPUT"
+          say "A Dependabot update that Claude fixed ($fixes commit(s)): the update rules, the fix rules and the smoke tests apply. It waits for a person to merge."
+          done_as repaired
+
+  policy:
+    needs: scope
+    if: needs.scope.outputs.kind == 'update' || needs.scope.outputs.kind == 'repaired'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dependency-policy.yml
+    with:
+      head_sha: ${{ github.event.pull_request.head.sha }}
+      base_sha: ${{ github.event.pull_request.base.sha }}
+      update_sha: ${{ needs.scope.outputs.update_sha }}
+
+  # Only for a repository with a website: its policy names a host.
+  # After the rules, not beside them: an update the rules hold is never
+  # deployed-and-tested, so its preview is never given the bypass token or
+  # the test user.
+  smoke:
+    needs: [scope, policy]
+    if: (needs.scope.outputs.kind == 'update' || needs.scope.outputs.kind == 'repaired') && needs.policy.result == 'success' && needs.scope.outputs.host == 'true'
+    permissions:
+      contents: read
+      deployments: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      head_sha: ${{ github.event.pull_request.head.sha }}
+    # The preview's bypass token, under the name policy.yml gives it.
+    secrets: inherit
+
+  # Always runs and always reports, so it can be the required check. A job
+  # that was skipped or cancelled never counts as a pass here.
+  gate:
+    name: maintenance-gate
+    needs: [scope, policy, smoke]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: read
+    steps:
+      - name: Report the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SCOPE: ${{ needs.scope.result }}
+          KIND: ${{ needs.scope.outputs.kind }}
+          POLICY: ${{ needs.policy.result }}
+          HOST: ${{ needs.scope.outputs.host }}
+          SMOKE: ${{ needs.smoke.result }}
+          SECURITY: ${{ needs.policy.outputs.security }}
+          OPENED: ${{ github.event.pull_request.created_at }}
+        run: |
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ "$SCOPE" != success ]; then
+            say "**Held for a person.** See the scope job for why."
+            exit 1
+          fi
+          case "$KIND" in
+            person)
+              say "**Passed.** Not a dependency update, so the gate does not apply."
+              ;;
+            update | repaired)
+              # With a website the preview smoke tests must have passed. With
+              # no host in the policy there is no preview, the tests are
+              # skipped, and skipped counts only then.
+              tested=no
+              if [ "$SMOKE" = success ]; then tested=yes; fi
+              if [ "$HOST" = false ] && [ "$SMOKE" = skipped ]; then tested=yes; fi
+              if [ "$POLICY" != success ] || [ "$tested" != yes ]; then
+                say "**Held.** Update rules: $POLICY. Preview smoke tests: $SMOKE."
+                exit 1
+              fi
+              # Nothing releases while a freeze-updates issue is open. Checked
+              # here, so the freeze is part of the required check.
+              frozen=$(gh issue list --label freeze-updates --state open --json number --jq 'length') || frozen=unknown
+              if [ "$frozen" != "0" ]; then
+                say "**Held.** A freeze-updates issue is open (or could not be checked), so nothing releases. Closing it makes the auto-merge workflow run this gate again; that workflow can also be run by hand."
+                exit 1
+              fi
+              # A security update skips Dependabot's 3-day cool-down, so it
+              # waits here until its pull request is 3 days old. Dependabot
+              # cannot open one before the release exists, so the release is
+              # then at least as old. Only this job fails, so the daily check
+              # runs it again.
+              if [ "$SECURITY" != false ]; then
+                opened=$(date -u -d "$OPENED" +%s) || opened=""
+                [[ "$opened" =~ ^[0-9]+$ ]] || { say "**Held.** When this pull request was opened could not be read."; exit 1; }
+                ready=$((opened + 3 * 86400))
+                if [ "$(date -u +%s)" -lt "$ready" ]; then
+                  say "**Waiting.** This is a security update, which waits 3 days: until $(date -u -d "@$ready" '+%-d %B %Y at %H:%M') UTC. Nothing needs doing: the daily check looks again. To release it sooner, merge it yourself."
+                  exit 1
+                fi
+              fi
+              say "**Passed.** Update rules: $POLICY. Preview smoke tests: $SMOKE."
+              ;;
+            *)
+              say "**Held for a person.** Unknown kind of pull request."
+              exit 1
+              ;;
+          esac

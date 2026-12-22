@@ -1,0 +1,61 @@
+# A full policy, for a repository with a website. The tests read this file in
+# place of a repository's own policy. Values are examples.
+required_check: maintenance-gate
+node: 24.24.0
+
+ci_checks:
+  - ci
+
+manifests:
+  - package.json
+  - package-lock.json
+
+host:
+  provider: vercel
+  wait_minutes: 10
+
+sites:
+  - name: example-site
+    repo: owner/repo
+    folder: "."
+    project: example-site
+    url: https://example.com
+    bypassSecret: VERCEL_BYPASS_EXAMPLE
+    signIn:
+      provider: clerk
+      mode: advisory
+      emailSecret: SMOKE_USER_EMAIL
+      passwordSecret: SMOKE_USER_PASSWORD
+    checks:
+      - path: "/"
+        title: Example
+        selectors:
+          - "#app"
+          - "#menu"
+      - path: "/api/items"
+        raw: true
+        jsonKeys:
+          - items
+      - path: "/api/entries"
+        raw: true
+        status: 405
+        contains: Method not allowed
+      - name: "/api/entries rejects an invalid token"
+        path: "/api/entries"
+        raw: true
+        method: POST
+        headers:
+          Authorization: Bearer not-a-real-token
+        status: 401
+        contains: Authentication required
+      - name: "a signed-in request is accepted"
+        path: "/api/entries"
+        signedIn: true
+        method: POST
+        status: 400
+        contains: Name is required
+
+repair:
+  paths:
+    - "api/**"
+  max_attempts: 3

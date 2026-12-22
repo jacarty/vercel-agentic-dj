@@ -1,0 +1,234 @@
+# Switches GitHub's own auto-merge on for a Dependabot pull request. GitHub
+# then merges it once the required checks (the maintenance gate, and the
+# repository's own CI where the policy names it) have passed, and not before. This workflow merges nothing itself.
+#
+# Auto-merge is switched on only when all of these hold, and switched off
+# again on any later event where one does not:
+#   - Dependabot opened the pull request, and any push to it was Dependabot's
+#   - every commit on it is Dependabot's own, signed by GitHub
+#   - it is not labelled a major version update (the gate's rules also hold
+#     any update whose direct dependencies change major version)
+#   - no freeze-updates issue is open
+#   - the base branch really does require the check named in
+#     .github/maintenance/policy.yml (required_check), and the repository's
+#     own CI checks it names (ci_checks; it must name some when it has no host)
+#
+# It runs on pull_request_target, so this file comes from the base branch and a
+# pull request cannot rewrite it. Nothing from the pull request is checked out
+# or run.
+#
+# The second job, rearm, looks again at updates that were left waiting: after
+# a freeze-updates issue is closed, once a day, and when run by hand. Dependabot
+# cannot be relied on to answer a comment, so nothing here depends on it.
+name: Dependabot auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+  issues:
+    types: [closed]
+  schedule:
+    - cron: '47 6 * * *' # after the daily production test, which can close its own issue
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    steps:
+      - name: Check out the policy from the base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+
+      - name: Switch auto-merge on or off
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTOR: ${{ github.actor }}
+          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          off() {
+            echo "Auto-merge is off for this update: $1" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Fail loudly if auto-merge is on and cannot be switched off.
+            # Looked up on its own line, so a failed lookup stops here with its own error.
+            enabled=$(gh pr view "$PR" --json autoMergeRequest --jq '.autoMergeRequest != null')
+            if [ "$enabled" != "false" ]; then
+              gh pr merge "$PR" --disable-auto
+            fi
+            exit 0
+          }
+
+          # A push is the only event that can change what would be merged.
+          # Editing the title or description must not strand a good update.
+          if [ "$ACTION" = synchronize ] && [ "$ACTOR" != 'dependabot[bot]' ]; then
+            off "someone other than Dependabot pushed to it."
+          fi
+          [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || off "it does not target $DEFAULT_BRANCH."
+
+          commits=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" \
+            --jq '.[] | {sha, author: (.author.login // ""), committer: (.committer.login // ""), verified: .commit.verification.verified, message: .commit.message}' | jq -s .)
+          [ "$(jq 'length' <<< "$commits")" -gt 0 ] || off "its commits could not be read."
+          jq -e 'all(.[]; .author == "dependabot[bot]" and .committer == "web-flow" and .verified == true)' <<< "$commits" > /dev/null ||
+            off "not every commit is a signed Dependabot commit."
+          [ "$(jq -r '.[-1].sha' <<< "$commits")" = "$HEAD_SHA" ] || off "it changed while this ran."
+
+          # Once Claude has been asked to fix an update (dependency-repair.yml
+          # notes the commit it was asked about), a person merges it. This
+          # holds from that note on, before Claude's own commit arrives.
+          notes=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body') ||
+            off "its comments could not be read."
+          while IFS= read -r asked; do
+            [ -n "$asked" ] || continue
+            if jq -e --arg sha "$asked" 'any(.[]; .sha == $sha)' <<< "$commits" > /dev/null; then
+              off "Claude has been asked to fix it, so a person merges it."
+            fi
+          done < <({ grep -oE 'dependency-repair:attempt:[0-9a-f]+' <<< "$notes" || true; } | cut -d: -f3)
+
+          # Dependabot records what it updated in each commit message.
+          messages=$(jq -r '.[].message' <<< "$commits")
+          grep -q '^updated-dependencies:' <<< "$messages" || off "Dependabot's update details are missing from its commit."
+          if grep -Eq '^[[:space:]]+update-type: version-update:semver-major[[:space:]]*$' <<< "$messages"; then
+            off "it is a major version update, which a person merges."
+          fi
+
+          # Without a required check, switching auto-merge on would merge at
+          # once. Refuse unless the branch demands the gate.
+          # The branch must require the repository's own CI checks the policy
+          # names (ci_checks) as well as the gate. With no host in the policy
+          # the gate tests no preview, so those checks are the only test and
+          # the policy must name some.
+          checks=$(ruby -ryaml -e '
+            policy = YAML.safe_load(File.read(ARGV[0]))
+            own = Array(policy["ci_checks"]).map(&:to_s)
+            abort "no ci_checks" if !policy.key?("host") && own.empty?
+            puts policy.fetch("required_check"), own' .github/maintenance/policy.yml) ||
+            off "the policy could not be read, or it has no host and names no ci_checks."
+          [ -n "$(head -n 1 <<< "$checks")" ] || off "the policy names no required check."
+          required=$(gh api "repos/$GH_REPO/rules/branches/$BASE_REF" \
+            --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id == 15368) | .context]')
+          while IFS= read -r check; do
+            [ -n "$check" ] || continue
+            jq -e --arg check "$check" 'index($check) != null' <<< "$required" > /dev/null ||
+              off "$BASE_REF does not require the check \"$check\"."
+          done <<< "$checks"
+
+          # Checked last, straight before switching on: an update whose gate
+          # has already passed merges the moment auto-merge is on.
+          down=$(gh issue list --label freeze-updates --state open --json number --jq 'length') ||
+            off "it could not be checked whether a freeze-updates issue is open."
+          [ "$down" = "0" ] || off "a freeze-updates issue is open."
+          gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD_SHA"
+          # A freeze may have started while this ran: look again, now that it is on.
+          down=$(gh issue list --label freeze-updates --state open --json number --jq 'length') ||
+            off "it could not be checked whether a freeze-updates issue is open."
+          [ "$down" = "0" ] || off "a freeze-updates issue is open."
+          echo "Auto-merge is on: GitHub merges this update once the maintenance gate passes." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # A frozen update has a failed gate and auto-merge off, and nothing would
+  # look at it again until Dependabot next pushed to it. This repeats the two
+  # runs that decided: the gate's, if only the freeze held it, and then this
+  # workflow's own. A repeated run keeps its pull_request_target event, so its
+  # check still counts. It reads the pull request, the issues and the branch
+  # rules afresh, but runs the workflow and policy as they were when it first
+  # ran. That cannot release anything stale: the branch rules only merge an
+  # update that is up to date with the default branch, and such an update's
+  # runs started from the default branch as it is now.
+  rearm:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'freeze-updates'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out the policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/maintenance
+
+      - name: Look again at the open updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          down=$(gh issue list --label freeze-updates --state open --json number --jq 'length')
+          if [ "$down" != "0" ]; then
+            say "A freeze-updates issue is open, so releases stay frozen."
+            exit 0
+          fi
+          check=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).fetch("required_check")' .github/maintenance/policy.yml)
+
+          # The newest run of a workflow for a pull request's branch and
+          # commit: "id status conclusion", or nothing.
+          latest() {
+            gh api "repos/$GH_REPO/actions/workflows/$1/runs?head_sha=$2&branch=$3&event=pull_request_target&per_page=1" \
+              --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"'
+          }
+
+          updates=$(gh pr list --author 'app/dependabot' --state open --limit 200 --json number,headRefOid,headRefName,autoMergeRequest \
+            --jq '.[] | "\(.number) \(.headRefOid) \(.autoMergeRequest != null) \(.headRefName | @uri)"')
+          failed=0
+          while read -r number sha on branch; do
+            [ -n "$number" ] || continue
+            if ! gate=$(latest maintenance-gate.yml "$sha" "$branch"); then failed=1; continue; fi
+            if [ -z "$gate" ]; then
+              say "#$number: the gate has not run on its newest commit. It needs Dependabot to rebase it."
+              continue
+            fi
+            read -r id status conclusion <<< "$gate"
+            [ "$status" = completed ] || continue # still running: it decides for itself
+            if [ "$conclusion" = failure ]; then
+              # Repeated only if the final job alone failed: the rules passed,
+              # so it was the freeze or the 3-day wait that held it. A skipped
+              # job held nothing: with no website the preview job always is.
+              if ! held=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name'); then failed=1; continue; fi
+              if [ "$held" != "$check" ]; then
+                say "#$number: held by its own checks, so left as it is."
+                continue
+              fi
+              if gh run rerun "$id" --failed; then say "#$number: the gate is running again."; else failed=1; continue; fi
+            elif [ "$conclusion" != success ]; then
+              say "#$number: its gate run ended \"$conclusion\", so left as it is."
+              continue
+            fi
+            # Here the gate has passed or is running again, so auto-merge is worth another look.
+            if [ "$on" = false ]; then
+              if ! switch=$(latest dependabot-automerge.yml "$sha" "$branch"); then failed=1; continue; fi
+              read -r id status conclusion <<< "$switch"
+              if [ -z "$id" ]; then
+                say "#$number: no auto-merge run was found for its newest commit. It needs Dependabot to rebase it."
+              elif [ "$status" = completed ]; then
+                if gh run rerun "$id"; then say "#$number: auto-merge is being looked at again."; else failed=1; fi
+              fi
+            fi
+          done <<< "$updates"
+          if [ "$failed" != 0 ]; then
+            echo "::error::Not every open update could be looked at again."
+            exit 1
+          fi

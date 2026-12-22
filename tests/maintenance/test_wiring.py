@@ -573,7 +573,7 @@ class Repair(unittest.TestCase):
         for tool in ("Bash", "Write", "WebFetch", "WebSearch", "mcp__github_file_ops__delete_files"):
             self.assertIn(tool, denied)
         # Kept from where the runner holds the job's secrets.
-        for place in ("Read(//proc/**)", "Read(//home/runner/work/_temp/**)"):
+        for place in ("Read(//proc/**)", "Read(//home/runner/work/_temp/**)", "Edit(**/node_modules/**)"):
             self.assertIn(place, denied)
         self.assertIn("--max-turns", args)
         # Whatever no rule allows is denied, not put to a review.

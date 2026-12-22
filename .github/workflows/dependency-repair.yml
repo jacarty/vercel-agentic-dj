@@ -163,8 +163,9 @@ jobs:
             install = review.is_a?(Hash) && review["install"].is_a?(Hash) ? review["install"] : {}
             folder = install.fetch("in", ".").to_s
             command = install["run"].to_s
-            raise "review.install.in is not a folder in this repository" unless folder == "." || folder.match?(%r{\A[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\z})
-            raise "review.install.run must be one line" if command.match?(/[\r\n]/)
+            raise "review.install must be a mapping with in and run" unless review.nil? || !review.is_a?(Hash) || review["install"].nil? || review["install"].is_a?(Hash)
+            raise "review.install.run must be one line of text" unless install["run"].nil? || (install["run"].is_a?(String) && !command.match?(/[\r\n]/))
+            raise "review.install.in is not a folder in this repository" unless folder == "." || folder.match?(%r{\A[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\z})
             puts folder
             puts command' .github/maintenance/policy.yml)
           limit=$(sed -n 1p <<< "$settings")
@@ -429,16 +430,18 @@ jobs:
             gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" --jq '
               [.workflow_runs[] | select((.path // "") | endswith("/maintenance-ci.yml") | not)]
               | group_by(.workflow_id) | map(max_by(.created_at))
-              | .[] | "\(.id) \(if .status != "completed" then "running" else (.conclusion // "none") end) \(.name)"' > "$RUNNER_TEMP/ci.txt" || : > "$RUNNER_TEMP/ci.txt"
-            [ -s "$RUNNER_TEMP/ci.txt" ] || echo "- No CI run was found for it."
+              | .[] | "\(.id) \(if .status != "completed" then "running" else (.conclusion // "none") end) \(.name | gsub("[^A-Za-z0-9 ._()/-]"; " "))"' > "$RUNNER_TEMP/ci.txt" ||
+              echo "0 unread unread" > "$RUNNER_TEMP/ci.txt"
+            [ -s "$RUNNER_TEMP/ci.txt" ] || echo "- No CI run was found for it. Treat CI as not passed."
             while read -r id result name; do
-              [ -n "$id" ] || continue
+              [[ "$id" =~ ^[0-9]+$ ]] || continue
+              if [ "$result" = unread ]; then echo "- CI's result could not be read. Treat CI as not passed."; continue; fi
               case "$result" in
                 success) echo "- $name: passed." ;;
                 running) echo "- $name: had not finished when this was written." ;;
                 failure)
                   echo "- $name: FAILED. The end of its log:"
-                  { gh run view "$id" --log-failed || true; } | tail -n 80 | cut -f3- | sed 's/^/    /'
+                  { gh run view "$id" --log-failed < /dev/null || true; } | tail -n 80 | cut -f3- | sed 's/^/    /'
                   ;;
                 *) echo "- $name: ended \"$result\"." ;;
               esac
@@ -460,12 +463,26 @@ jobs:
             echo "The update's packages are not installed: the policy names no install command." > "$note"
             exit 0
           fi
-          if (cd "$INSTALL_IN" && timeout 600 bash -c "$INSTALL_RUN") > "$RUNNER_TEMP/install.log" 2>&1; then
-            echo "The update's packages are installed under $INSTALL_IN, with: $INSTALL_RUN" > "$note"
+          if (cd -- "$INSTALL_IN" && timeout 600 bash -c "$INSTALL_RUN") > "$RUNNER_TEMP/install.log" 2>&1; then
+            echo "The update's packages are installed under $INSTALL_IN, with: $INSTALL_RUN. Searches skip folders the repository ignores, so name the packages' folder in the path you search." > "$note"
+            # A package must not be able to hand Claude instructions or
+            # settings: remove any such file that is not this repository's own.
+            find . \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name AGENTS.md -o -name .mcp.json -o -name .claude \) -not -path './.git/*' -prune -print0 |
+              while IFS= read -r -d '' found; do
+                [ -n "$(git ls-files -- "$found" | head -n 1)" ] || rm -rf -- "$found"
+              done
           else
             tail -n 20 "$RUNNER_TEMP/install.log"
             echo "The update's packages could not be installed, so they cannot be read." > "$note"
           fi
+
+      # Claude here works by this workflow's rules alone. The repository's
+      # own Claude settings are for a person's machine: among them a hook that
+      # lints a file after an edit, which would run the update's packages
+      # with Claude's sign-in in reach. They are removed from this checkout,
+      # and hooks are switched off in Claude's own arguments as well.
+      - name: Leave out the repository's own Claude settings and hooks
+        run: rm -rf -- .claude .mcp.json
 
       - name: Claude proposes a fix
         id: claude
@@ -492,9 +509,10 @@ jobs:
           # text, and what Claude writes is posted in public.
           claude_args: |
             --permission-mode default
+            --settings '{"disableAllHooks":true}'
             --max-turns 40
             --allowedTools "Read,Grep,Glob,${{ needs.prepare.outputs.edits }},mcp__github_file_ops__commit_files"
-            --disallowedTools "Bash,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details,Read(//proc/**),Read(//sys/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
+            --disallowedTools "Bash,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Skill,mcp__github_file_ops__delete_files,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details,Read(//proc/**),Read(//sys/**),Read(//tmp/**),Read(//home/runner/work/_temp/**),Edit(**/node_modules/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["fixed","summary"],"properties":{"fixed":{"type":"boolean"},"summary":{"type":"string"}}}'
 
   report:

@@ -10,6 +10,7 @@ Run from the repository root:
 import json
 import os
 import shutil
+import subprocess
 import unittest
 
 from harness import FAIL, ROOT, GitHub, Text, request_failed, step, load_yaml, WORKFLOWS
@@ -325,6 +326,40 @@ class Install(unittest.TestCase):
                                                     "INSTALL_RUN": "${{ needs.prepare.outputs.install_run }}"})
                 self.assertNotIn("secrets.", json.dumps(steps[at]))
                 self.assertNotIn("github.token", json.dumps(steps[at]))
+
+    def test_nothing_of_the_updates_can_run_through_a_hook(self):
+        """With packages installed, a hook that lints after an edit would run them beside Claude's sign-in."""
+        for workflow, _ in self.STEPS:
+            with self.subTest(workflow):
+                steps = load_yaml(os.path.join(WORKFLOWS, workflow))["jobs"]["claude"]["steps"]
+                names = [s.get("name") for s in steps]
+                claude = [i for i, s in enumerate(steps) if "claude-code-action" in s.get("uses", "")][0]
+                out = names.index("Leave out the repository's own Claude settings and hooks")
+                self.assertLess(names.index("Install the update's packages, for reading only"), out)
+                self.assertEqual(out, claude - 1)
+                self.assertEqual(steps[out]["run"], "rm -rf -- .claude .mcp.json")
+                self.assertIn("""--settings '{"disableAllHooks":true}'""", steps[claude]["with"]["claude_args"])
+
+    def test_a_packages_own_instructions_for_claude_are_removed_but_the_repositorys_are_kept(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                gh = GitHub(self)
+                os.makedirs(os.path.join(gh.dir, context))
+                os.makedirs(os.path.join(gh.dir, "app"))
+                with open(os.path.join(gh.dir, "AGENTS.md"), "w") as f:
+                    f.write("ours")
+                for command in (["git", "init", "-q"], ["git", "add", "AGENTS.md"]):
+                    subprocess.run(command, cwd=gh.dir, check=True)
+                plant = ("mkdir -p node_modules/x/.claude node_modules/x/deep && echo hi > node_modules/x/CLAUDE.md && "
+                         "echo hi > node_modules/x/deep/AGENTS.md && echo '{}' > node_modules/x/.mcp.json && "
+                         "echo '{}' > node_modules/x/.claude/settings.json && echo code > node_modules/x/index.js")
+                status, out = gh.run(step(workflow, "claude", "Install the update's packages, for reading only"),
+                                     INSTALL_IN="app", INSTALL_RUN=plant)
+                self.assertEqual(status, 0, out)
+                package = os.path.join(gh.dir, "app", "node_modules", "x")
+                self.assertEqual(sorted(os.listdir(package)), ["deep", "index.js"])
+                self.assertEqual(os.listdir(os.path.join(package, "deep")), [])
+                self.assertTrue(os.path.exists(os.path.join(gh.dir, "AGENTS.md")))
 
     def test_claude_is_given_this_repositorys_own_ci_result(self):
         for workflow, context in self.STEPS:

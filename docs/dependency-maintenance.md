@@ -48,9 +48,11 @@ If its tests fail, the fix loop runs as it does for any update.
 
 One package in a group is enough: a group of nine updates with one new 0.x version is treated as a whole.
 
-**What Claude is given.** The update's diff and release notes, the smoke test result, this repository's own CI result (with the log of anything that failed), and the update's packages, installed by the policy's `review.install` command so it can read how they use each other. Nothing in the packages is run.
+**What Claude is given.** The update's diff and release notes, the smoke test result, this repository's own CI result (with the end of the log of anything that failed), and, when the policy's `review.install` command succeeds, the update's packages, so it can read how they use each other. That command must not run the packages' install scripts; here it is `npm ci --ignore-scripts`.
 
-**How it decides.** It weighs the evidence; it is not asked for proof. A dependency nothing here imports, with CI, the build and the smoke tests all green, is "looks safe". "Do not merge" is for a breaking change it can point to, or a failed check.
+**How it decides.** It weighs the evidence; it is not asked for proof. A development-only dependency that nothing here imports and that is not in what is deployed, with CI, the build and the smoke tests all green, is "looks safe". If CI or the smoke tests did not run or did not finish, it is "do not merge". "Do not merge" is for a breaking change it can point to, or a failed check.
+
+The repository's own Claude settings and hooks (`.claude/`) are left out of these runs, so nothing of the update's can run through a hook.
 
 **What Claude can do.** Assessing, it can read and search the repository and nothing else. Fixing, it can also edit files under the policy's `repair.paths` and commit them. It cannot run commands or use the network, and it is kept from the runner's secrets. Fixes share the policy's `max_attempts` for one update.
 

@@ -51,7 +51,7 @@ Browser (PKCE + Web Playback SDK, or guest with no token)
 - **Compute:** Vercel Functions + Fluid Compute (`maxDuration=300` on show route)
 - **Agent:** Eve 1.21.0, Claude Haiku 4.5 via Vercel AI Gateway
 - **Persistence:** Browser `localStorage` (shows); dev-only `shows.jsonl` from `finalize_show`
-- **CI/CD:** Vercel Git deploy; GitHub Actions runs lint, a type check and the unit tests on every PR and push to `main` (`.github/workflows/ci.yml`)
+- **CI/CD:** Vercel Git deploy; GitHub Actions runs lint, a type check, the unit tests and a build on every PR and push to `main` (`.github/workflows/ci.yml`)
 
 ---
 

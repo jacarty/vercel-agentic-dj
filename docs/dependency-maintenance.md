@@ -10,7 +10,7 @@ The settings are in `.github/maintenance/policy.yml`.
 |---|---|---|
 | Find | Dependabot, every night for the app (`.github/dependabot.yml`) | A version update is not offered until its release is 3 days old. A security update is offered at once, and the gate makes it wait |
 | Check | `maintenance-gate` runs the fixed rules (`.github/scripts/dependency-policy.sh`) | Only a small, ordinary update goes further |
-| Test | The gate waits for Vercel's preview of the update and runs the smoke tests on it. `ci` runs lint, the type check and the unit tests | Nothing merges untested |
+| Test | The gate waits for Vercel's preview of the update and runs the smoke tests on it. `ci` runs lint, the type check, the unit tests and a build | Nothing merges untested |
 | Merge | GitHub's auto-merge, switched on by `dependabot-automerge.yml` | Only when the branch really requires the gate and `ci` |
 | After | `smoke-production.yml` tests the live site after each deployment and once a day | A failure freezes releases and offers a revert |
 
@@ -78,7 +78,7 @@ If the live site fails straight after a Dependabot update, a pull request revert
 
 When an update fails its preview tests, Claude is asked for a fix (`dependency-repair.yml`). It may edit existing files under `dj-app/app`, `agent`, `components` and `lib`, but not tests or hidden files. It has no shell and no network, and gets two attempts. Auto-merge is switched off first and stays off: read the fix and merge it yourself. Comment `@claude` on the pull request to ask again; only the repository's owner can, and it counts as an attempt.
 
-It does not start when a preview fails to build. A build failure is for a person.
+When a preview fails to build, the smoke tests never run. The fix loop then starts only if `ci` failed on the same commit, and works from its log. A build failure that `ci` does not show is for a person.
 
 To switch it off, remove the `repair` block from the policy.
 

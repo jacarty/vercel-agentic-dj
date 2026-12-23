@@ -363,8 +363,9 @@ class Decide(unittest.TestCase):
 
 
 class DecideWithAWebsite(Decide):
-    """The policy names a host: the test is the gate's own preview smoke test,
-    and the repository's CI is not consulted. Every test above runs again this way."""
+    """The policy names a host: the test is the gate's own preview smoke test.
+    The repository's CI is consulted only when no preview was built. Every
+    test above runs again this way."""
 
     RUN = "44"  # the gate's own run
 
@@ -388,12 +389,65 @@ class DecideWithAWebsite(Decide):
         status, go, out = self.decide()
         self.assertEqual((status, go, self.gh.outputs["run"]), (0, "true", "44"), out)
 
-    def test_ci_is_never_asked_about(self):
+    def test_ci_is_not_asked_about_when_the_smoke_tests_ran(self):
         self.decide()
         self.assertEqual(self.called("api repos/o/r/actions/runs?head_sha"), [])
 
-    def test_not_called_when_there_was_no_preview_to_test(self):
-        self.assertNotCalled("did not run", the_jobs=jobs(tests=None))
+    # A preview that never built leaves no smoke test to read. The repository's
+    # own CI, if it failed on the same commit, is then the failure to fix.
+    def no_preview(self, **case):
+        return Decide.decide(self, gate="failure", the_jobs=jobs(tests=None), policy=SITE + POLICY, **case)
+
+    def test_not_called_when_there_was_no_preview_and_ci_passed(self):
+        status, go, out = self.no_preview(conclusion="success")
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn("did not run", out)
+
+    def test_not_called_when_there_was_no_preview_and_no_ci(self):
+        status, go, out = self.no_preview(latest=[])
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn("did not run", out)
+
+    def test_called_with_the_ci_log_when_there_was_no_preview_and_ci_failed(self):
+        status, go, out = self.no_preview(conclusion="failure")
+        self.assertEqual((status, go, self.gh.outputs["run"]), (0, "true", "55"), out)
+        self.assertIn("dependency-repair:attempt", self.note)
+
+    def test_called_when_the_smoke_step_was_skipped_and_ci_failed(self):
+        status, go, out = Decide.decide(self, gate="failure", the_jobs=jobs(tests="skipped"), policy=SITE + POLICY)
+        self.assertEqual((status, go, self.gh.outputs["run"]), (0, "true", "55"), out)
+
+    def test_one_failed_ci_workflow_among_passed_ones_is_the_failure(self):
+        runs = [{"id": 54, "status": "completed", "conclusion": "success", "workflow_id": 1,
+                 "created_at": "2026-01-01T00:00:00Z", "path": ".github/workflows/lint.yml"},
+                {"id": 55, "status": "completed", "conclusion": "failure", "workflow_id": 2,
+                 "created_at": "2026-01-01T00:00:00Z", "path": ".github/workflows/ci.yml"}]
+        status, go, out = self.no_preview(latest=runs)
+        self.assertEqual((status, go, self.gh.outputs["run"]), (0, "true", "55"), out)
+
+    def test_a_fix_that_still_does_not_build_is_tried_again(self):
+        commits = [{"sha": "c" * 40, "author": {"login": DEPENDABOT}}, {"sha": SHA, "author": {"login": "claude[bot]"}}]
+        status, go, out = self.no_preview(commits=commits, comments=[said("attempt", sha="c" * 40)])
+        self.assertEqual((status, go), (0, "true"), out)
+        self.assertIn("attempt 2 of 2", self.note)
+
+    def test_the_owner_is_told_when_a_fix_has_no_preview_and_ci_passed(self):
+        commits = [{"sha": "c" * 40, "author": {"login": DEPENDABOT}}, {"sha": SHA, "author": {"login": "claude[bot]"}}]
+        status, go, out = self.no_preview(conclusion="success", commits=commits, comments=[said("attempt", sha="c" * 40)])
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn("could not be tested", self.note)
+
+    def test_waits_for_ci_when_there_was_no_preview(self):
+        status, go, out = self.no_preview(latest={"id": 55, "status": "in_progress", "conclusion": None})
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn("CI has not finished", out)
+
+    def test_the_pipelines_own_checks_do_not_count_as_ci_when_there_was_no_preview(self):
+        own = {"id": 56, "status": "completed", "conclusion": "failure", "workflow_id": 2,
+               "created_at": "2026-01-01T00:00:00Z", "path": ".github/workflows/maintenance-ci.yml"}
+        status, go, out = self.no_preview(latest=[own])
+        self.assertEqual((status, go), (0, "false"), out)
+        self.assertIn("did not run", out)
 
     def test_not_called_when_the_tests_passed_and_something_after_them_failed(self):
         self.assertNotCalled("no test failure to fix", gate="failure", the_jobs=jobs(tests="success"))

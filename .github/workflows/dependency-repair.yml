@@ -15,7 +15,10 @@
 #   the gate (and your CI) finish
 #                             a failed test on an update the gate's rules
 #                             passed calls Claude; a pass on a fixed update
-#                             tells the owner it is waiting
+#                             tells the owner it is waiting. With a website
+#                             the test is the preview smoke test; if no
+#                             preview was built, a failed CI run on the same
+#                             commit counts instead
 #   the owner comments        "@claude" on the update's pull request asks
 #                             again for the commit that last failed
 #
@@ -35,8 +38,9 @@ name: Dependency repair
 
 on:
   workflow_run:
-    # The gate, and (for a repository with no website) your CI workflow by its
-    # name: whichever finishes last on a commit starts this.
+    # The gate, and your CI workflow by its name: whichever finishes last on a
+    # commit starts this. With no website CI is the test; with one, it is
+    # what is read when no preview was built.
     # The review step too: an assessment that says an update breaks something
     # here starts a fix, though its tests passed.
     workflows: ['Maintenance gate', 'CI', 'Dependency review']
@@ -237,19 +241,13 @@ jobs:
           gh api --paginate "repos/$GH_REPO/actions/runs/$gate/jobs?per_page=100" --jq '.jobs[]' | jq -s . > "$RUNNER_TEMP/jobs.json"
           job() { jq -r --arg name "$1" '[.[] | select(.name == $name)][0].conclusion // "none"' "$RUNNER_TEMP/jobs.json"; }
 
-          # How the tests ended, and the run whose log Claude is given.
-          if [ "$host" = true ]; then
-            # A website: the gate's own preview smoke tests.
-            tests=$(jq -r '[.[] | select(.name == "smoke / preview") | .steps[]? | select(.name == "Run the smoke tests")][0].conclusion // "none"' "$RUNNER_TEMP/jobs.json")
-            run=$gate
-          else
-            # No website: your CI, taking each workflow's newest run on the
-            # commit and leaving out the pipeline's own checks. failure if
-            # any failed, running if any is unfinished, success if all
-            # passed, none if there were none. Whichever of the gate and CI
-            # finishes last starts the run that acts.
+          # Your own CI on this commit: each workflow's newest run, leaving
+          # out the pipeline's own checks. Prints "<run> <result>": failure
+          # (with the failed run) if any failed, running if any is
+          # unfinished, success if all passed, none if there were none.
+          own_ci() {
             # shellcheck disable=SC2016 # $failed is jq's own variable
-            ci=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" --jq '
+            gh api "repos/$GH_REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" --jq '
               [.workflow_runs[] | select((.path // "") | endswith("/maintenance-ci.yml") | not)]
               | group_by(.workflow_id) | map(max_by(.created_at))
               | ([.[] | select(.conclusion == "failure")][0]) as $failed
@@ -257,7 +255,34 @@ jobs:
                 elif length == 0 then "none none"
                 elif any(.[]; .status != "completed") then "none running"
                 elif all(.[]; .conclusion == "success" or .conclusion == "skipped") then "none success"
-                else "none none" end')
+                else "none none" end'
+          }
+
+          # How the tests ended, and the run whose log Claude is given.
+          if [ "$host" = true ]; then
+            # A website: the gate's own preview smoke tests.
+            tests=$(jq -r '[.[] | select(.name == "smoke / preview") | .steps[]? | select(.name == "Run the smoke tests")][0].conclusion // "none"' "$RUNNER_TEMP/jobs.json")
+            run=$gate
+            # The smoke tests never ran because the preview job failed first:
+            # the host did not build the update, or built nothing in time. A
+            # build log is not something this workflow can read, but your own
+            # CI's is. If CI failed on the same commit, that is the failure
+            # to fix. Whichever of the gate and CI finishes last starts the
+            # run that acts, so CI's workflow must be named under `workflows:`
+            # at the top of this file.
+            if [ "$tests" != success ] && [ "$tests" != failure ] && [ "$(job 'smoke / preview')" = failure ]; then
+              ci=$(own_ci)
+              read -r ci_run ci_tests <<< "${ci:-none none}"
+              [ "$ci_tests" != running ] || stop "CI has not finished on the pull request's newest commit."
+              if [ "$ci_tests" = failure ]; then
+                tests=failure
+                run=$ci_run
+              fi
+            fi
+          else
+            # No website: your CI is the test. Whichever of the gate and CI
+            # finishes last starts the run that acts.
+            ci=$(own_ci)
             read -r run tests <<< "${ci:-none none}"
             [ "$tests" != running ] || stop "CI has not finished on the pull request's newest commit."
           fi

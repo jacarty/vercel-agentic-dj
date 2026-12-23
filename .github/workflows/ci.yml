@@ -46,3 +46,8 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      # The host builds every preview. Building here too puts a build failure
+      # in CI's log, which is the one the fix loop can read.
+      - name: Build
+        run: npm run build

@@ -5,7 +5,7 @@ A dependency update that Dependabot opened has failed this repository's tests: t
 - The repository, checked out at the failing update.
 - `.repair-context/failure.txt`: the end of the failed test run's log.
 - `.repair-context/pr.json`: the pull request's title and body (Dependabot's summary, release notes and changelog).
-- `.repair-context/ci.txt`: how this repository's own CI ended on this update (lint, type check, unit tests), with the end of the log of any that failed. A failure here is as much yours to fix as a failed smoke test.
+- `.repair-context/ci.txt`: how this repository's own CI ended on this update (lint, type check, unit tests, build), with the end of the log of any that failed. A failure here is as much yours to fix as a failed smoke test.
 - `.repair-context/packages.txt`: whether the update's packages are installed, and where. When they are, you can read them to see what changed in a package and how another package uses it. Never edit or commit anything in them.
 - `.repair-context/update.patch`: what the update changed. If you were asked before, it also shows the earlier fix, which still failed: correct or replace that fix; do not stack another on top of it.
 

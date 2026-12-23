@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Show } from "@/lib/show";
 import { getAccessToken, login } from "@/lib/spotify-auth";
 import { CLASSIFIER_REJECT_MESSAGE } from "@/lib/show-messages";
+import { useHydrated } from "@/lib/use-hydrated";
 
 type Props = {
   onShow: (show: Show) => void;
@@ -38,6 +39,14 @@ const MAX_RECONNECTS = 3;
 // Small settle delay before a reconnect, so a transient blip isn't hammered.
 const RECONNECT_DELAY_MS = 800;
 
+function readActiveBuild(): string | null {
+  try {
+    return sessionStorage.getItem(ACTIVE_BUILD_KEY);
+  } catch {
+    return null;
+  }
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function ShowBuilder({ onShow, connected, hasShow = false }: Props) {
@@ -61,19 +70,32 @@ export default function ShowBuilder({ onShow, connected, hasShow = false }: Prop
   const mountResumedRef = useRef(false);
   // Client-only gate: keeps SSR and the first client paint identical so
   // sessionStorage resume and form state can't cause hydration mismatches.
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useHydrated();
 
-  useEffect(() => {
-    setHydrated(true);
-  }, []);
+  // An in-flight build to re-attach to, looked up once, on the first render
+  // after hydration. The effect further down does the re-attaching.
+  const [resumeChecked, setResumeChecked] = useState(false);
+  const [resumeId, setResumeId] = useState<string | null>(null);
+  if (hydrated && !resumeChecked) {
+    setResumeChecked(true);
+    const stored = readActiveBuild();
+    if (stored && status !== "loading") {
+      setResumeId(stored);
+      setStatus("loading");
+      setError(null);
+    }
+  }
 
-  useEffect(() => {
-    if (hasShow && status !== "loading") setExpanded(false);
-  }, [hasShow, status]);
-
-  useEffect(() => {
-    if (status === "loading") setExpanded(true);
-  }, [status]);
+  // Opened when a build starts; closed once a show is there and nothing is
+  // building. Applied only when an input changes, so the listener's own
+  // toggling in between is kept.
+  const [seen, setSeen] = useState({ hasShow, status });
+  if (seen.hasShow !== hasShow || seen.status !== status) {
+    setSeen({ hasShow, status });
+    if (status === "loading") {
+      if (seen.status !== status) setExpanded(true);
+    } else if (hasShow) setExpanded(false);
+  }
 
   function persistActive(id: string) {
     sessionIdRef.current = id;
@@ -295,19 +317,9 @@ export default function ShowBuilder({ onShow, connected, hasShow = false }: Prop
   // Resume an in-flight build after a reload or navigation back. Connected users
   // need a token; guests re-attach with session id only.
   useEffect(() => {
-    if (!hydrated || mountResumedRef.current || status === "loading") return;
-    let stored: string | null = null;
-    try {
-      stored = sessionStorage.getItem(ACTIVE_BUILD_KEY);
-    } catch {
-      stored = null;
-    }
-    if (!stored) return;
-
+    if (!resumeId || mountResumedRef.current) return;
     mountResumedRef.current = true;
-    sessionIdRef.current = stored;
-    setStatus("loading");
-    setError(null);
+    sessionIdRef.current = resumeId;
     void (async () => {
       let userToken: string | null = null;
       if (connected) {
@@ -321,10 +333,10 @@ export default function ShowBuilder({ onShow, connected, hasShow = false }: Prop
           return;
         }
       }
-      await runStream({ resumeSessionId: stored }, 0, userToken);
+      await runStream({ resumeSessionId: resumeId }, 0, userToken);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, connected]);
+  }, [resumeId]);
 
   return (
     <details

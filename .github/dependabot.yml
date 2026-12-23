@@ -21,7 +21,9 @@ updates:
       timezone: Europe/London
     cooldown:
       default-days: 3
-    open-pull-requests-limit: 3
+    # Held majors stay open until a person merges or closes them, and each
+    # counts here. A low limit lets a few of them block the grouped update.
+    open-pull-requests-limit: 10
     labels: [dependencies]
     commit-message:
       prefix: "chore(deps)"

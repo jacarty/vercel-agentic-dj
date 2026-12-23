@@ -595,7 +595,8 @@ class Report(unittest.TestCase):
 
     def test_a_note_cannot_be_pieced_together_around_what_is_removed(self):
         for text in (f"dependency-repair<!--:told:{SHA}", f"dependency-repair<:attempt:{SHA}",
-                     f"dependency-review<!--:assessed:{SHA}"):
+                     f"dependency-review<!--:assessed:{SHA}", f"dependency-repair\x00:told:{SHA}",
+                     f"dependency-review\x01\x7f:assessed:{SHA}"):
             with self.subTest(text):
                 note = self.report(answer={"fixed": True, "summary": text})
                 for marker in ("dependency-repair:told", "dependency-repair:attempt", "dependency-review:assessed"):

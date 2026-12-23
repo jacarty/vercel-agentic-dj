@@ -477,7 +477,10 @@ jobs:
       # The update's packages, as files for Claude to read: how they use each
       # other, and the changelogs most of them ship. The command is the
       # policy's, from the default branch, and must not run the packages' own
-      # install scripts. This step is given no secret.
+      # install scripts. This step is passed no secret, but it runs in the job
+      # that signs in as Claude, and the request token for that sign-in is in
+      # every step's environment: one more reason the command must not run
+      # anything from a package.
       - name: Install the update's packages, for reading only
         env:
           INSTALL_IN: ${{ needs.prepare.outputs.install_in }}
@@ -490,16 +493,18 @@ jobs:
           fi
           if (cd -- "$INSTALL_IN" && timeout 600 bash -c "$INSTALL_RUN") > "$RUNNER_TEMP/install.log" 2>&1; then
             echo "The update's packages are installed under $INSTALL_IN, with: $INSTALL_RUN. Searches skip folders the repository ignores, so name the packages' folder in the path you search." > "$note"
-            # A package must not be able to hand Claude instructions or
-            # settings: remove any such file that is not this repository's own.
-            find . \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name AGENTS.md -o -name .mcp.json -o -name .claude \) -not -path './.git/*' -prune -print0 |
-              while IFS= read -r -d '' found; do
-                [ -n "$(git ls-files -- "$found" | head -n 1)" ] || rm -rf -- "$found"
-              done
           else
             tail -n 20 "$RUNNER_TEMP/install.log"
             echo "The update's packages could not be installed, so they cannot be read." > "$note"
           fi
+          # A package must not be able to hand Claude instructions or
+          # settings: remove any such file that is not this repository's own.
+          # Done whether or not the install finished: one that failed part
+          # way may have left some packages behind.
+          find . \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name AGENTS.md -o -name .mcp.json -o -name .claude \) -not -path './.git/*' -prune -print0 |
+            while IFS= read -r -d '' found; do
+              [ -n "$(git ls-files -- "$found" | head -n 1)" ] || rm -rf -- "$found"
+            done
 
       # Claude here works by this workflow's rules alone. The repository's
       # own Claude settings are for a person's machine: among them a hook that
@@ -565,7 +570,7 @@ jobs:
           set -euo pipefail
           # Claude's words are text to show, never to act on: no backticks, a
           # short limit, and nothing that reads as one of this workflow's own notes.
-          summary=$(printf '%s' "$ANSWER" | jq -r '.summary // empty' 2>/dev/null | tr -d '`<' | sed -e 's/dependency-repair:/dependency-repair /g' -e 's/dependency-review:/dependency-review /g' | head -c 1500) || summary=""
+          summary=$(printf '%s' "$ANSWER" | jq -r '.summary // empty' 2>/dev/null | tr -d '`<\000-\010\013-\037\177' | sed -e 's/dependency-repair:/dependency-repair /g' -e 's/dependency-review:/dependency-review /g' | head -c 1500) || summary=""
           fixed=$(printf '%s' "$ANSWER" | jq -r '.fixed // false' 2>/dev/null) || fixed=false
           # Where the pull request is now. Auto-merge is switched off once
           # more, in case something switched it on while Claude worked.

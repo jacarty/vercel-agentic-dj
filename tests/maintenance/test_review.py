@@ -264,7 +264,8 @@ class Report(unittest.TestCase):
 
     def test_a_note_cannot_be_pieced_together_around_what_is_removed(self):
         for text in ("dependency-review<!--:assessed:" + "c" * 40, "dependency-repair<:told:" + SHA,
-                     "dependency-repair<!--:attempt:" + SHA, "<!<!---- dependency-review<<!--:assessed:" + "c" * 40):
+                     "dependency-repair<!--:attempt:" + SHA, "<!<!---- dependency-review<<!--:assessed:" + "c" * 40,
+                     "dependency-review\x00:assessed:" + "c" * 40, "dependency-repair\x01\x7f:told:" + SHA):
             with self.subTest(text):
                 note = self.report(answer={"recommendation": "merge", "summary": text})
                 self.assertEqual(note.count("dependency-review:assessed:"), 1)
@@ -360,6 +361,19 @@ class Install(unittest.TestCase):
                 self.assertEqual(sorted(os.listdir(package)), ["deep", "index.js"])
                 self.assertEqual(os.listdir(os.path.join(package, "deep")), [])
                 self.assertTrue(os.path.exists(os.path.join(gh.dir, "AGENTS.md")))
+
+    def test_a_failed_install_leaves_no_instructions_for_claude_behind_either(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                gh = GitHub(self)
+                os.makedirs(os.path.join(gh.dir, context))
+                os.makedirs(os.path.join(gh.dir, "app"))
+                subprocess.run(["git", "init", "-q"], cwd=gh.dir, check=True)
+                plant = "mkdir -p node_modules/x && echo hi > node_modules/x/CLAUDE.md && echo code > node_modules/x/index.js && exit 3"
+                status, out = gh.run(step(workflow, "claude", "Install the update's packages, for reading only"),
+                                     INSTALL_IN="app", INSTALL_RUN=plant)
+                self.assertEqual(status, 0, out)
+                self.assertEqual(os.listdir(os.path.join(gh.dir, "app", "node_modules", "x")), ["index.js"])
 
     def test_claude_is_given_this_repositorys_own_ci_result(self):
         for workflow, context in self.STEPS:

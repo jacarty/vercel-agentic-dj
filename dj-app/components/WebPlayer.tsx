@@ -1,3 +1,4 @@
+/// <reference types="spotify-web-playback-sdk" />
 "use client";
 
 import { useEffect, useRef, useState } from "react";

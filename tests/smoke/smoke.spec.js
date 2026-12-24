@@ -1,7 +1,7 @@
 // Smoke tests: does each page load, render, and run without errors?
 //
 // Environment:
-//   SITE           only test this site (name from ../sites.json); default: all
+//   SITE           only test this site (name from .github/sites.json); default: all
 //   BASE_URL       test this URL instead of the site's live url (a Vercel preview)
 //   BYPASS_SECRET  Vercel Protection Bypass for Automation token for BASE_URL.
 //                  Sent only to that origin, with redirects off. Pages are
@@ -14,8 +14,8 @@
 // check signs a throwaway test user in and makes one request that the site
 // must refuse for a reason other than who is asking, so nothing is written.
 // A raw check with a "body" sends that body, and does whatever the endpoint
-// does with it: in this repository, one builds a real show, which costs a
-// short model run.
+// does with it. If that is real work (a write, or a call to a paid
+// service), every run does it again.
 //
 //   SMOKE_USER_EMAIL, SMOKE_USER_PASSWORD  the test user, for a site with "signIn".
 //                  The workflow fills them from the GitHub secrets the site's
@@ -51,7 +51,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
-const { sites } = require('../sites.json');
+const { sites } = require('../../.github/sites.json');
 
 const ADVISORIES = path.join(__dirname, 'advisories.txt');
 const signInWaitMs = Number(process.env.SMOKE_SIGN_IN_WAIT_MS) || 20_000;

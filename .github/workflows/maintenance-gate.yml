@@ -18,8 +18,8 @@
 #   a Dependabot pull request that anyone else has pushed to   held
 #   any other bot's pull request                                held
 #
-# It runs on pull_request_target, so this file, the workflows it calls, the
-# policy and the scripts all come from the base branch, and a pull request
+# It runs on pull_request_target, so this file, the policy, the scripts and
+# the smoke tests all come from the base branch, and a pull request
 # cannot rewrite them. That is safe because nothing from the pull request is
 # ever run: its commit is checked out as data and read with git, and the
 # smoke tests run against its deployed preview.
@@ -56,14 +56,16 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       # A repository with no website has no preview to test: its policy has
       # no host. If the policy cannot be read, a preview is asked for.
       - name: See whether the policy names a host
         id: host
         run: |
-          host=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).key?("host")' .github/maintenance/policy.yml) || host=true
+          host=$(ruby .github/scripts/policy.rb host) || host=true
           if [ "$host" != false ]; then host=true; fi
           echo "host=$host" >> "$GITHUB_OUTPUT"
 
@@ -128,42 +130,222 @@ jobs:
           fi
           # No more fixes than the policy allows attempts. With no repair
           # block in the policy the fix loop is off, and a fix is held.
-          limit=$(ruby -ryaml -e '
-            repair = YAML.safe_load(File.read(ARGV[0]))["repair"] || {}
-            limit = Array(repair["paths"]).empty? ? 0 : Integer(repair.fetch("max_attempts", 3))
-            raise "repair.max_attempts must be between 1 and 3" unless limit == 0 || (1..3).cover?(limit)
-            puts limit' .github/maintenance/policy.yml) || held "The policy's repair settings could not be read."
+          limit=$(ruby .github/scripts/policy.rb fix-limit) || held "The policy's repair settings could not be read."
           [ "$fixes" -le "$limit" ] || held "This update carries $fixes fix(es) by Claude, and the policy allows $limit."
           echo "update_sha=$update_sha" >> "$GITHUB_OUTPUT"
           say "A Dependabot update that Claude fixed ($fixes commit(s)): the update rules, the fix rules and the smoke tests apply. It waits for a person to merge."
           done_as repaired
 
+  # The fixed rules for a dependency update: only the files listed in
+  # maintenance/policy.yml changed, each is still an ordinary file, and
+  # nothing moves to a breaking version; and a fix that Claude added stays on
+  # the paths the policy allows (.github/scripts/dependency-policy.sh). No AI,
+  # no secrets, and nothing from the pull request is run.
   policy:
+    # The name the assessment and the fix loop find this job by.
+    name: policy / rules
     needs: scope
     if: needs.scope.outputs.kind == 'update' || needs.scope.outputs.kind == 'repaired'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     permissions:
       contents: read
-    uses: ./.github/workflows/dependency-policy.yml
-    with:
-      head_sha: ${{ github.event.pull_request.head.sha }}
-      base_sha: ${{ github.event.pull_request.base.sha }}
-      update_sha: ${{ needs.scope.outputs.update_sha }}
+    outputs:
+      # Whether it is a security update, which the gate makes wait.
+      security: ${{ steps.rules.outputs.security }}
+      # "pass", or "review" when a person must judge the update (a major or
+      # new 0.x version). The gate releases an update only on "pass".
+      verdict: ${{ steps.rules.outputs.verdict }}
+      # Why it needs review, one reason per line.
+      review: ${{ steps.rules.outputs.review }}
+    steps:
+      # The policy and the script, from the default branch.
+      - name: Check out the policy and the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
+
+      # The update itself, as data. Nothing in this folder is ever run.
+      - name: Check out the update
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply the rules
+        id: rules
+        env:
+          PR_DIR: pr
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          UPDATE_SHA: ${{ needs.scope.outputs.update_sha }}
+        run: |
+          set -euo pipefail
+          ruby .github/scripts/policy.rb manifests "$RUNNER_TEMP/manifests.txt" "$RUNNER_TEMP/repair-paths.txt"
+          ALLOWED_FILES="$RUNNER_TEMP/manifests.txt" REPAIR_PATHS="$RUNNER_TEMP/repair-paths.txt" \
+            bash .github/scripts/dependency-policy.sh
 
   # Only for a repository with a website: its policy names a host.
   # After the rules, not beside them: an update the rules hold is never
   # deployed-and-tested, so its preview is never given the bypass token or
   # the test user.
+  #
+  # It waits a bounded time for the host to deploy that exact commit, then
+  # runs the Playwright tests against it. The tests, the policy and the
+  # scripts come from the default branch. The job installs and runs
+  # third-party test dependencies, so it holds no token that can write.
   smoke:
+    # The name the assessment and the fix loop find this job by.
+    name: smoke / preview
     needs: [scope, policy]
     if: (needs.scope.outputs.kind == 'update' || needs.scope.outputs.kind == 'repaired') && needs.policy.result == 'success' && needs.scope.outputs.host == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: read
       deployments: read
-    uses: ./.github/workflows/smoke.yml
-    with:
-      head_sha: ${{ github.event.pull_request.head.sha }}
-    # The preview's bypass token, under the name policy.yml gives it.
-    secrets: inherit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Read the policy
+        id: policy
+        run: |
+          set -euo pipefail
+          # The smoke tests and the site lookup read the sites as JSON.
+          ruby .github/scripts/policy.rb preview >> "$GITHUB_OUTPUT"
+
+      # Fails if no preview of this commit is deployed in time, or its
+      # deployment fails: an update that was never deployed was never tested.
+      - name: Wait for the preview of this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WAIT_MINUTES: ${{ steps.policy.outputs.wait_minutes }}
+        run: |
+          set -euo pipefail
+          # Only what the host's own GitHub app recorded counts. The preview's
+          # address is sent the bypass token and the test user, so a deployment
+          # or a status that anyone else wrote to this repository is not used.
+          export DEPLOYER='vercel[bot]'
+          deadline=$((SECONDS + WAIT_MINUTES * 60))
+          while :; do
+            id=$(gh api "repos/$GH_REPO/deployments?sha=$HEAD_SHA&per_page=100" \
+              --jq '[.[] | select((.creator.login // "") == env.DEPLOYER and (.environment // "" | ascii_downcase | startswith("preview")))] | sort_by(.id) | last | .id // empty') || id=""
+            if [ -n "$id" ]; then
+              environment=$(gh api "repos/$GH_REPO/deployments/$id" --jq '.environment' | tr -d '\r\n') || environment=""
+              # A failed lookup is tried again, not carried on with a blank name.
+              if [ -z "$environment" ]; then
+                if [ "$SECONDS" -ge "$deadline" ]; then
+                  echo "::error::The preview deployment of ${HEAD_SHA:0:7} could not be read within $WAIT_MINUTES minutes."
+                  exit 1
+                fi
+                sleep 15
+                continue
+              fi
+              # The host's newest status. Anyone else's is not read at all, and a
+              # line break in a value cannot pass for the next value.
+              gh api "repos/$GH_REPO/deployments/$id/statuses?per_page=100" \
+                --jq '[.[] | select((.creator.login // "") == env.DEPLOYER)][0] // {} | [.state, .environment_url, .target_url] | .[] | (. // "" | tostring | gsub("[\r\n]"; ""))' > "$RUNNER_TEMP/status.txt" || : > "$RUNNER_TEMP/status.txt"
+              state=$(sed -n 1p "$RUNNER_TEMP/status.txt")
+              url=$(sed -n 2p "$RUNNER_TEMP/status.txt")
+              if [ -z "$url" ]; then url=$(sed -n 3p "$RUNNER_TEMP/status.txt"); fi
+              case "$state" in
+                success)
+                  # The site lookup checks the address is an https *.vercel.app one, of this project, before it is used.
+                  {
+                    printf 'environment=%s\n' "$environment"
+                    printf 'url=%s\n' "$(printf '%s' "$url" | tr -d '\r\n')"
+                  } >> "$GITHUB_OUTPUT"
+                  echo "Preview deployment $id is ready."
+                  exit 0
+                  ;;
+                failure | error)
+                  echo "::error::The preview deployment of ${HEAD_SHA:0:7} failed to build ($state)."
+                  exit 1
+                  ;;
+              esac
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::No preview of ${HEAD_SHA:0:7} was deployed within $WAIT_MINUTES minutes."
+              exit 1
+            fi
+            sleep 15
+          done
+
+      - name: Find the site for this preview
+        id: site
+        run: node .github/scripts/resolve-site.js
+        env:
+          DEPLOY_ENVIRONMENT: ${{ steps.wait.outputs.environment }}
+          DEPLOY_URL: ${{ steps.wait.outputs.url }}
+
+      - name: Check this is a preview, and its bypass secret is set
+        env:
+          PRODUCTION: ${{ steps.site.outputs.production }}
+          SITE: ${{ steps.site.outputs.name }}
+          SECRET_NAME: ${{ steps.site.outputs.secret }}
+          HAS_SECRET: ${{ steps.site.outputs.secret != '' && secrets[steps.site.outputs.secret] != '' }}
+        run: |
+          if [ "$PRODUCTION" != "false" ] || [ -z "$SITE" ] || [ -z "$SECRET_NAME" ]; then
+            echo "::error::The deployment did not resolve to a preview of a known site."
+            exit 1
+          fi
+          if [ "$HAS_SECRET" != "true" ]; then
+            echo "::error title=Missing secret::Secret $SECRET_NAME is not set, so this protected preview can't be tested. Generate Protection Bypass for Automation in the Vercel project's Deployment Protection settings and save it as $SECRET_NAME, as an Actions secret (and as a Dependabot secret, in case GitHub gives this run those)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.policy.outputs.node }} # the policy's node
+          cache: npm
+          cache-dependency-path: tests/smoke/package-lock.json
+
+      - working-directory: tests/smoke
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run the smoke tests
+        working-directory: tests/smoke
+        run: npx playwright test
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+          BASE_URL: ${{ steps.site.outputs.base_url }}
+          PREVIEW: 'true'
+          BYPASS_SECRET: ${{ secrets[steps.site.outputs.secret] }}
+          # The throwaway test user, for a site whose policy has "signIn": the
+          # secrets that site names, each read by name on its own.
+          SMOKE_USER_EMAIL: ${{ secrets[steps.site.outputs.email_secret] }}
+          SMOKE_USER_PASSWORD: ${{ secrets[steps.site.outputs.password_secret] }}
+
+      # In advisory mode a signed-in check that fails does not fail the run.
+      # What it found is shown here instead.
+      - name: Pass on what the sign-in check reported
+        if: success() || failure()
+        working-directory: tests/smoke
+        run: |
+          [ -s advisories.txt ] || exit 0
+          # Escaped as workflow commands require, so a line cannot add commands of its own.
+          while IFS= read -r line; do
+            line=${line//'%'/%25}
+            echo "::warning title=Sign-in check::${line//$'\r'/%0D}"
+          done < advisories.txt
+          {
+            echo "**Sign-in check: reported, not failed.**"
+            sed 's/^/- /' advisories.txt
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # A major or new 0.x version: sound, tested above, but for a person to judge.
   # It fails here, as a job of its own, for two reasons. The daily re-check
@@ -184,7 +366,9 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       # Fails, so the update is held, unless the policy lets a reviewed update
       # release (review.release) and the review step has said this very commit
@@ -207,9 +391,7 @@ jobs:
           printf '%s\n' "$REVIEW" | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
           say ""
           say "Preview smoke tests: $SMOKE."
-          release=$(ruby -ryaml -e '
-            review = YAML.safe_load(File.read(ARGV[0]))["review"]
-            puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) || release=false
+          release=$(ruby .github/scripts/policy.rb release) || release=false
           [ "$release" = true ] || hold "It is held for a person to merge."
           [ "$KIND" = update ] || hold "It carries a fix of Claude's, so a person merges it."
           [ "$SMOKE" = success ] || hold "Its preview tests did not pass, so it is held."
@@ -237,7 +419,9 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       - name: Report the result
         env:
@@ -287,9 +471,7 @@ jobs:
               # the 3-day wait), so the policy is read afresh here: switching
               # review.release off holds an update released before.
               if [ "$VERDICT" = review ]; then
-                release=$(ruby -ryaml -e '
-                  review = YAML.safe_load(File.read(ARGV[0]))["review"]
-                  puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) || release=false
+                release=$(ruby .github/scripts/policy.rb release) || release=false
                 if [ "$release" != true ]; then
                   say "**Held for review.** The policy does not release a major or new 0.x version, so a person merges it."
                   exit 1

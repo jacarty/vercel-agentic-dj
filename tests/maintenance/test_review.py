@@ -4,7 +4,7 @@ what is posted on the pull request.
 
 Run from the repository root:
 
-    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/tests)
+    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/core/tests/maintenance)
 """
 
 import json
@@ -97,6 +97,17 @@ class Decide(unittest.TestCase):
         self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), (".", ""))
         self.decide(policy=ON + "  install:\n    in: app/web\n    run: npm ci --ignore-scripts\n")
         self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), ("app/web", "npm ci --ignore-scripts"))
+
+    def test_whether_the_repository_has_ci_of_its_own_comes_from_the_policy(self):
+        host = "host:\n  provider: vercel\n"
+        # Only a website whose policy writes an empty list has none. A setting that
+        # is missing or mistyped, or a repository with no website, counts as having CI.
+        for settings, own in ((host + "ci_checks: []\n", "false"), (host + "ci_checks: [ci]\n", "true"),
+                              (host, "true"), (host + "ci_checks:\n", "true"), (host + "ci_checks: ci\n", "true"),
+                              ("ci_checks: []\n", "true")):
+            with self.subTest(settings):
+                self.decide(policy=settings + ON)
+                self.assertEqual(self.gh.outputs["own_ci"], own)
 
     def test_an_install_folder_outside_the_repository_or_a_command_of_many_lines_stops_it(self):
         for install in ("in: ../elsewhere\n    run: x", "in: /etc\n    run: x", "in: a b\n    run: x",
@@ -383,6 +394,20 @@ class Install(unittest.TestCase):
                 self.assertIn(f"> {context}/ci.txt", collect["run"])
                 self.assertIn("event=pull_request&", collect["run"])
                 self.assertIn("maintenance-ci.yml", collect["run"])
+
+    def test_no_ci_run_is_a_missing_result_unless_the_policy_names_no_ci(self):
+        for workflow, context in self.STEPS:
+            with self.subTest(workflow):
+                jobs = load_yaml(os.path.join(WORKFLOWS, workflow))["jobs"]
+                self.assertEqual(jobs["prepare"]["outputs"]["own_ci"], "${{ steps.decide.outputs.own_ci }}")
+                (collect,) = [s for s in jobs["claude"]["steps"] if s.get("name", "").startswith("Collect")]
+                self.assertEqual(collect["env"]["OWN_CI"], "${{ needs.prepare.outputs.own_ci }}")
+                # Only the word false turns the warning off: an output that is missing keeps it.
+                absent, _, rest = collect["run"].partition('if [ "$OWN_CI" = false ]; then')
+                self.assertTrue(rest)
+                said, _, otherwise = rest.partition("else")
+                self.assertIn("names no CI of its own", said)
+                self.assertIn("Treat CI as not passed", otherwise)
 
 
 class Wiring(unittest.TestCase):

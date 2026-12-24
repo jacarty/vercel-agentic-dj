@@ -6,7 +6,7 @@
 
 Agentic Radio DJ is a Next.js app where an Eve agent programmes themed Spotify shows from natural-language briefs. Each show is an ordered set of real tracks with short DJ intros (text, not audio). The browser streams the build, persists the result, and plays back via the Spotify Web Playback SDK.
 
-**Dependency updates:** `docs/dependency-maintenance.md` — updates are raised, tested on a preview and merged unattended. Read it before touching `.github/workflows/`, `.github/smoke/` or `tests/maintenance/`.
+**Dependency updates:** `docs/dependency-maintenance.md` — updates are raised, tested on a preview and merged unattended. Read it before touching `.github/workflows/`, `tests/smoke/` or `tests/maintenance/`.
 
 **Process:** `docs/process.md` — branch/PR cadence, the on-edit lint hook, pre-PR agent gates, trivial-change fast path. Read this before any feature work.
 

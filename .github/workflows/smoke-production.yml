@@ -36,11 +36,13 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
       - name: See whether the policy names a host
         id: host
         run: |
-          host=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).key?("host")' .github/maintenance/policy.yml)
+          host=$(ruby .github/scripts/policy.rb host)
           echo "host=$host" >> "$GITHUB_OUTPUT"
 
   smoke:
@@ -56,8 +58,11 @@ jobs:
         contains(fromJSON('["success", "failure", "error"]'), github.event.deployment_status.state)))
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    # Each deployment tests its own site, so the group names the site's
+    # environment too: one commit that deploys two sites starts two runs, and
+    # neither may cancel the other.
     concurrency:
-      group: smoke-production-${{ github.event.deployment.sha || github.event_name }}
+      group: smoke-production-${{ github.event.deployment.environment }}-${{ github.event.deployment.sha || github.event_name }}
       cancel-in-progress: true
     # No write access to code: this job installs and runs third-party test
     # dependencies, so it never holds a token that can push.
@@ -84,16 +89,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          ruby -ryaml -rjson -e '
-            policy = YAML.safe_load(File.read(ARGV[0]))
-            sites = policy.fetch("sites")
-            File.write(".github/sites.json", JSON.pretty_generate("sites" => sites))
-            puts "node=#{policy.fetch("node")}"
-            if ARGV[1] != "deployment_status"
-              pairs = sites.map { |site| site["signIn"] }.compact.map { |sign_in| [sign_in.fetch("emailSecret"), sign_in.fetch("passwordSecret")] }.uniq
-              raise "the sites that sign in name different test-user secrets, and the daily run can read only one pair" if pairs.length > 1
-              puts "email_secret=#{pairs[0][0]}", "password_secret=#{pairs[0][1]}" unless pairs.empty?
-            end' .github/maintenance/policy.yml "$EVENT" >> "$GITHUB_OUTPUT"
+          ruby .github/scripts/policy.rb production "$EVENT" >> "$GITHUB_OUTPUT"
 
       # After a deployment, test the site that was deployed. Otherwise test them all.
       - name: Find the site that was deployed
@@ -135,9 +131,9 @@ jobs:
         with:
           node-version: ${{ steps.policy.outputs.node }} # the policy's node
           cache: npm
-          cache-dependency-path: .github/smoke/package-lock.json
+          cache-dependency-path: tests/smoke/package-lock.json
 
-      - working-directory: .github/smoke
+      - working-directory: tests/smoke
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install --with-deps chromium
@@ -145,7 +141,7 @@ jobs:
       # Production is always tested on the public address, with no bypass token.
       - name: Run the smoke tests
         id: test
-        working-directory: .github/smoke
+        working-directory: tests/smoke
         run: |
           set -o pipefail # so a failed test run is not hidden by tee
           npx playwright test 2>&1 | tee output.txt
@@ -166,7 +162,7 @@ jobs:
       - name: Report what the sign-in check could not do
         if: success() || failure()
         continue-on-error: true
-        working-directory: .github/smoke
+        working-directory: tests/smoke
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -201,7 +197,7 @@ jobs:
       - name: Open, update or close the freeze-updates issue
         id: issue
         if: success() || failure() # not when the run was cancelled
-        working-directory: .github/smoke
+        working-directory: tests/smoke
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

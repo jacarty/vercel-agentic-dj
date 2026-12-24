@@ -1,4 +1,4 @@
-"""The preview half of smoke.yml, run from the workflow file itself: reading
+"""The gate's preview tests (its smoke job), run from the workflow file itself: reading
 the policy, waiting for the preview of the exact commit, and refusing to test
 without the bypass secret.
 
@@ -14,9 +14,9 @@ import unittest
 
 from harness import FAIL, POLICY, GitHub, load_yaml, step
 
-READ = step("smoke.yml", "preview", "Read the policy")
-WAIT = step("smoke.yml", "preview", "Wait for the preview of this commit")
-SECRET = step("smoke.yml", "preview", "Check this is a preview, and its bypass secret is set")
+READ = step("maintenance-gate.yml", "smoke", "Read the policy")
+WAIT = step("maintenance-gate.yml", "smoke", "Wait for the preview of this commit")
+SECRET = step("maintenance-gate.yml", "smoke", "Check this is a preview, and its bypass secret is set")
 
 LIST = "api repos/o/r/deployments?sha=abcdef1234&per_page=100"
 BOT = {"login": "vercel[bot]"}
@@ -209,7 +209,7 @@ class BypassSecret(unittest.TestCase):
 
 
 class SignInReport(unittest.TestCase):
-    STEP = step("smoke.yml", "preview", "Pass on what the sign-in check reported")
+    STEP = step("maintenance-gate.yml", "smoke", "Pass on what the sign-in check reported")
 
     def test_shows_what_was_reported_and_never_fails(self):
         gh = GitHub(self)

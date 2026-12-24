@@ -33,8 +33,8 @@ Anything else you notice about this repository's own code is not for this commen
 ## Your answer
 
 - `recommendation`: exactly one of
-  - `merge`: the evidence says this update is safe for this repository. The smoke tests and CI passed, and you found no breaking change that touches what this repository uses.
-  - `do-not-merge`: a breaking change affects code this repository uses and you can name it and the file; or the smoke tests or CI failed; or either of them did not run, did not finish or could not be read; or one of the rules below says so.
+  - `merge`: the evidence says this update is safe for this repository. The smoke tests and CI passed (or the smoke tests alone, where `ci.txt` says this repository has no CI of its own), and you found no breaking change that touches what this repository uses.
+  - `do-not-merge`: a breaking change affects code this repository uses and you can name it and the file; or the smoke tests or CI failed; or either of them did not run, did not finish or could not be read (a repository that `ci.txt` says has no CI of its own is not missing one); or one of the rules below says so.
 - `summary`: plain text for the pull request, under 2,500 characters. Start with the recommendation's reason in one sentence. Then one short paragraph per dependency that moves to a new major or 0.x version: what changed, where this repository uses it, and whether it is affected. End with anything a person should check by hand. No headings, no code blocks, no backticks.
 
 There is no middle answer, so weigh the evidence and decide as a careful engineer would. You do not need proof that nothing anywhere could break.

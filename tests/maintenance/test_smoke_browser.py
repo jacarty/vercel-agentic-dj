@@ -5,7 +5,7 @@ refused a session", and act on each as the mode says.
 
 These need Playwright and its browser, installed as the smoke workflows do:
 
-    cd .github/smoke && npm ci --ignore-scripts && npx playwright install chromium
+    cd tests/smoke && npm ci --ignore-scripts && npx playwright install chromium
 
 Without them the tests are skipped, unless REQUIRE_BROWSER is set, as it is
 in the pipeline's own checks. Run from the repository root:
@@ -23,10 +23,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # In the toolkit the pipeline is in ../core; in a repository that has taken it on, it is the repository.
-ROOT = os.path.join(os.path.dirname(HERE), "core")
-if not os.path.isdir(ROOT):
-    ROOT = os.path.dirname(os.path.dirname(HERE))
-SMOKE = os.path.join(ROOT, ".github", "smoke")
+ROOT = os.path.dirname(os.path.dirname(HERE))
+SMOKE = os.path.join(ROOT, "tests", "smoke")
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_site.js")
 INSTALLED = os.path.exists(os.path.join(SMOKE, "node_modules", ".bin", "playwright"))
 
@@ -42,13 +40,15 @@ class Browser(unittest.TestCase):
     def setUp(self):
         if not INSTALLED:
             if os.environ.get("REQUIRE_BROWSER"):
-                self.fail("Playwright is not installed in .github/smoke, and REQUIRE_BROWSER is set")
-            self.skipTest("Playwright is not installed in .github/smoke")
+                self.fail("Playwright is not installed in tests/smoke, and REQUIRE_BROWSER is set")
+            self.skipTest("Playwright is not installed in tests/smoke")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
-        # A copy of the tests beside their own sites.json, sharing the installed packages.
-        self.smoke = os.path.join(self.dir, "smoke")
+        # A copy of the tests where a repository has them, tests/smoke, with their own
+        # .github/sites.json, sharing the installed packages.
+        self.smoke = os.path.join(self.dir, "tests", "smoke")
+        os.makedirs(os.path.join(self.dir, ".github"))
         shutil.copytree(SMOKE, self.smoke, ignore=shutil.ignore_patterns(
             "node_modules", "test-results", "playwright-report", "results.json", "advisories.txt"))
         os.symlink(os.path.join(SMOKE, "node_modules"), os.path.join(self.smoke, "node_modules"))
@@ -73,7 +73,7 @@ class Browser(unittest.TestCase):
             self.ports = json.load(f)
         site = {"name": "fake", "url": f"http://127.0.0.1:{self.ports['site']}", "checks": checks,
                 "signIn": {"provider": "clerk", "mode": mode}}
-        with open(os.path.join(self.dir, "sites.json"), "w") as f:
+        with open(os.path.join(self.dir, ".github", "sites.json"), "w") as f:
             json.dump({"sites": [site]}, f)
         env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "SITE", "BASE_URL")}
         env.update(PREVIEW="true" if preview else "false", BYPASS_SECRET=send if preview else "",
@@ -258,7 +258,7 @@ class SignedIn(Browser):
         self.assertNothingLeaked()
 
     def test_a_raw_check_can_send_a_json_body_and_wait_longer(self):
-        body = {"brief": "a brief", "count": 4}
+        body = {"name": "a name", "count": 4}
         status = self.run_smoke([{"path": "/echo", "raw": True, "method": "POST", "body": body,
                                   "timeoutSeconds": 60, "contains": "content-type"}])
         self.assertEqual(status, 0, self.out)

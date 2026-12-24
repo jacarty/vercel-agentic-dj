@@ -3,7 +3,7 @@ what kind of pull request this is, and whether the required check passes.
 
 Run from the repository root:
 
-    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/tests)
+    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/core/tests/maintenance)
 """
 
 import datetime

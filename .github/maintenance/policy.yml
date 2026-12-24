@@ -18,6 +18,11 @@ ci_checks:
 manifests:
   - dj-app/package.json
   - dj-app/package-lock.json
+  # The smoke tests' own Playwright: listed, so a small update to it merges
+  # without a person. maintenance-ci installs and runs the new version before
+  # it merges; the preview tests run the version already on the default branch.
+  - tests/smoke/package.json
+  - tests/smoke/package-lock.json
 
 # The Node version the pipeline's own browser tests run on, as an exact
 # version. It is kept up by hand: Dependabot does not change it.

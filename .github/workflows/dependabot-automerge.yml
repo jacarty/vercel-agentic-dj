@@ -51,7 +51,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       - name: Switch auto-merge on or off
         env:
@@ -109,9 +111,7 @@ jobs:
           # reviewed update release (review.release). Then auto-merge may be
           # on: the gate holds the update until its assessment says it looks safe.
           if grep -Eq '^[[:space:]]+update-type: version-update:semver-major[[:space:]]*$' <<< "$messages"; then
-            release=$(ruby -ryaml -e '
-              review = YAML.safe_load(File.read(ARGV[0]))["review"]
-              puts(review.is_a?(Hash) && review["release"] == true)' .github/maintenance/policy.yml) ||
+            release=$(ruby .github/scripts/policy.rb release) ||
               off "it is a major version update, and the policy could not be read."
             [ "$release" = true ] || off "it is a major version update, which a person merges."
           fi
@@ -122,11 +122,7 @@ jobs:
           # names (ci_checks) as well as the gate. With no host in the policy
           # the gate tests no preview, so those checks are the only test and
           # the policy must name some.
-          checks=$(ruby -ryaml -e '
-            policy = YAML.safe_load(File.read(ARGV[0]))
-            own = Array(policy["ci_checks"]).map(&:to_s)
-            abort "no ci_checks" if !policy.key?("host") && own.empty?
-            puts policy.fetch("required_check"), own' .github/maintenance/policy.yml) ||
+          checks=$(ruby .github/scripts/policy.rb checks) ||
             off "the policy could not be read, or it has no host and names no ci_checks."
           [ -n "$(head -n 1 <<< "$checks")" ] || off "the policy names no required check."
           required=$(gh api "repos/$GH_REPO/rules/branches/$BASE_REF" \
@@ -174,7 +170,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       - name: Look again at the open updates
         env:
@@ -188,7 +186,7 @@ jobs:
             say "A freeze-updates issue is open, so releases stay frozen."
             exit 0
           fi
-          check=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0])).fetch("required_check")' .github/maintenance/policy.yml)
+          check=$(ruby .github/scripts/policy.rb required-check)
 
           # The newest run of a workflow for a pull request's branch and
           # commit: "id status conclusion", or nothing.

@@ -87,6 +87,7 @@ jobs:
       why: ${{ steps.decide.outputs.why }}
       install_in: ${{ steps.decide.outputs.install_in }}
       install_run: ${{ steps.decide.outputs.install_run }}
+      own_ci: ${{ steps.decide.outputs.own_ci }}
       prompt: ${{ steps.decide.outputs.prompt }}
     steps:
       - name: Check out the policy and the prompt
@@ -94,7 +95,9 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       - name: Decide whether Claude is called
         id: decide
@@ -152,26 +155,7 @@ jobs:
 
           # The policy: which paths a fix may change, and how many attempts.
           # No paths means the loop is off.
-          settings=$(ruby -ryaml -e '
-            policy = YAML.safe_load(File.read(ARGV[0]))
-            repair = policy["repair"] || {}
-            paths = Array(repair["paths"])
-            ok = paths.all? { |p| p.is_a?(String) && p.match?(%r{\A[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9._/*-]*\z}) && !p.include?("..") }
-            raise "repair.paths has a pattern that cannot be used" unless ok
-            limit = Integer(repair.fetch("max_attempts", 3))
-            raise "repair.max_attempts must be between 1 and 3" unless (1..3).cover?(limit)
-            puts limit
-            puts paths.map { |p| "Edit(#{p})" }.join(",")
-            puts policy.key?("host")
-            review = policy["review"]
-            install = review.is_a?(Hash) && review["install"].is_a?(Hash) ? review["install"] : {}
-            folder = install.fetch("in", ".").to_s
-            command = install["run"].to_s
-            raise "review.install must be a mapping with in and run" unless review.nil? || !review.is_a?(Hash) || review["install"].nil? || review["install"].is_a?(Hash)
-            raise "review.install.run must be one line of text" unless install["run"].nil? || (install["run"].is_a?(String) && !command.match?(/[\r\n]/))
-            raise "review.install.in is not a folder in this repository" unless folder == "." || folder.match?(%r{\A[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\z})
-            puts folder
-            puts command' .github/maintenance/policy.yml)
+          settings=$(ruby .github/scripts/policy.rb repair)
           limit=$(sed -n 1p <<< "$settings")
           edits=$(sed -n 2p <<< "$settings")
           # With a host, the gate tests the preview. With none, your CI is the test.
@@ -179,6 +163,8 @@ jobs:
           # Where and how the update's packages are installed for Claude to read.
           install_in=$(sed -n 4p <<< "$settings")
           install_run=$(sed -n 5p <<< "$settings")
+          # Whether the policy names CI of the repository's own.
+          own_ci=$(sed -n 6p <<< "$settings")
           [ -n "$edits" ] || stop "the policy lists no paths a fix may change, so the fix loop is off."
 
           # Which pull request and which commit.
@@ -375,6 +361,7 @@ jobs:
             echo "why=$why"
             echo "install_in=$install_in"
             echo "install_run=$install_run"
+            echo "own_ci=$own_ci"
             echo "prompt<<$delimiter"
             cat .github/maintenance/repair-prompt.md
             if [ "$why" = assessment ]; then
@@ -431,6 +418,7 @@ jobs:
           RUN: ${{ needs.prepare.outputs.run }}
           BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
           WHY: ${{ needs.prepare.outputs.why }}
+          OWN_CI: ${{ needs.prepare.outputs.own_ci }}
         run: |
           set -euo pipefail
           # The branch must still be where the tests failed.
@@ -457,7 +445,15 @@ jobs:
               | group_by(.workflow_id) | map(max_by(.created_at))
               | .[] | "\(.id) \(if .status != "completed" then "running" else (.conclusion // "none") end) \(.name | gsub("[^A-Za-z0-9 ._()/-]"; " "))"' > "$RUNNER_TEMP/ci.txt" ||
               echo "0 unread unread" > "$RUNNER_TEMP/ci.txt"
-            [ -s "$RUNNER_TEMP/ci.txt" ] || echo "- No CI run was found for it. Treat CI as not passed."
+            # No run is a missing result, unless the policy names no CI of
+            # the repository's own: then there is none to wait for.
+            if [ ! -s "$RUNNER_TEMP/ci.txt" ]; then
+              if [ "$OWN_CI" = false ]; then
+                echo "- None. This repository's policy names no CI of its own, so the smoke tests of the preview are its only test. That is not a failed or missing check."
+              else
+                echo "- No CI run was found for it. Treat CI as not passed."
+              fi
+            fi
             while read -r id result name; do
               [[ "$id" =~ ^[0-9]+$ ]] || continue
               if [ "$result" = unread ]; then echo "- CI's result could not be read. Treat CI as not passed."; continue; fi

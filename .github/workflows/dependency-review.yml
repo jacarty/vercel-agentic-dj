@@ -55,6 +55,7 @@ jobs:
       release: ${{ steps.decide.outputs.release }}
       install_in: ${{ steps.decide.outputs.install_in }}
       install_run: ${{ steps.decide.outputs.install_run }}
+      own_ci: ${{ steps.decide.outputs.own_ci }}
       prompt: ${{ steps.decide.outputs.prompt }}
     steps:
       - name: Check out the policy and the prompt
@@ -62,7 +63,9 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/maintenance
+          sparse-checkout: |
+            .github/maintenance
+            .github/scripts
 
       - name: Decide whether an assessment is due
         id: decide
@@ -83,18 +86,7 @@ jobs:
           }
 
           # No review block in the policy means this step is off.
-          settings=$(ruby -ryaml -e '
-            review = YAML.safe_load(File.read(ARGV[0]))["review"]
-            puts(!review.nil?)
-            puts(review.is_a?(Hash) && review["release"] == true)
-            install = review.is_a?(Hash) && review["install"].is_a?(Hash) ? review["install"] : {}
-            folder = install.fetch("in", ".").to_s
-            command = install["run"].to_s
-            raise "review.install must be a mapping with in and run" unless review.nil? || !review.is_a?(Hash) || review["install"].nil? || review["install"].is_a?(Hash)
-            raise "review.install.run must be one line of text" unless install["run"].nil? || (install["run"].is_a?(String) && !command.match?(/[\r\n]/))
-            raise "review.install.in is not a folder in this repository" unless folder == "." || folder.match?(%r{\A[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\z})
-            puts folder
-            puts command' .github/maintenance/policy.yml) ||
+          settings=$(ruby .github/scripts/policy.rb review) ||
             stop "the policy could not be read."
           on=$(sed -n 1p <<< "$settings")
           # Whether an update that looks safe is released, or held for a
@@ -104,6 +96,9 @@ jobs:
           # Where and how the update's packages are installed for Claude to read.
           install_in=$(sed -n 3p <<< "$settings")
           install_run=$(sed -n 4p <<< "$settings")
+          # Whether the policy names CI of the repository's own. With a
+          # website and none, the preview tests are the only test.
+          own_ci=$(sed -n 5p <<< "$settings")
           [ "$on" = true ] || stop "the policy has no review block, so assessments are off."
 
           [ "$RUN_EVENT" = pull_request_target ] || stop "that run of the gate was not for a pull request."
@@ -149,6 +144,7 @@ jobs:
             echo "release=$release"
             echo "install_in=$install_in"
             echo "install_run=$install_run"
+            echo "own_ci=$own_ci"
             echo "prompt<<$delimiter"
             cat .github/maintenance/review-prompt.md
             echo "$delimiter"
@@ -188,6 +184,7 @@ jobs:
           RUN: ${{ needs.prepare.outputs.run }}
           BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
           TESTS: ${{ needs.prepare.outputs.tests }}
+          OWN_CI: ${{ needs.prepare.outputs.own_ci }}
         run: |
           set -euo pipefail
           [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::The checkout is not the commit the gate held."; exit 1; }
@@ -222,7 +219,15 @@ jobs:
               | group_by(.workflow_id) | map(max_by(.created_at))
               | .[] | "\(.id) \(if .status != "completed" then "running" else (.conclusion // "none") end) \(.name | gsub("[^A-Za-z0-9 ._()/-]"; " "))"' > "$RUNNER_TEMP/ci.txt" ||
               echo "0 unread unread" > "$RUNNER_TEMP/ci.txt"
-            [ -s "$RUNNER_TEMP/ci.txt" ] || echo "- No CI run was found for it. Treat CI as not passed."
+            # No run is a missing result, unless the policy names no CI of
+            # the repository's own: then there is none to wait for.
+            if [ ! -s "$RUNNER_TEMP/ci.txt" ]; then
+              if [ "$OWN_CI" = false ]; then
+                echo "- None. This repository's policy names no CI of its own, so the smoke tests of the preview are its only test. That is not a failed or missing check."
+              else
+                echo "- No CI run was found for it. Treat CI as not passed."
+              fi
+            fi
             while read -r id result name; do
               [[ "$id" =~ ^[0-9]+$ ]] || continue
               if [ "$result" = unread ]; then echo "- CI's result could not be read. Treat CI as not passed."; continue; fi

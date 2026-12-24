@@ -3,7 +3,7 @@ switches it off, run from the workflow file itself.
 
 Run from the repository root:
 
-    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/tests)
+    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/core/tests/maintenance)
 """
 
 import os

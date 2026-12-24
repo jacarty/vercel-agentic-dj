@@ -32,7 +32,7 @@ class Changes(unittest.TestCase):
         return status, gh.outputs.get("pipeline"), out
 
     def test_pipeline_files_are_checked(self):
-        for name in (".github/workflows/smoke.yml", ".github/dependabot.yml", ".github/smoke/package-lock.json",
+        for name in (".github/workflows/smoke-production.yml", ".github/dependabot.yml", "tests/smoke/package-lock.json",
                      ".github/maintenance/policy.yml", "tests/maintenance/test_gate.py"):
             with self.subTest(name):
                 status, pipeline, out = self.changed(files("README.md", name))
@@ -46,11 +46,11 @@ class Changes(unittest.TestCase):
                 self.assertEqual((status, pipeline), (0, "false"), out)
 
     def test_a_file_moved_out_of_the_pipeline_is_checked(self):
-        status, pipeline, out = self.changed(files("old/smoke.yml", renamed_from=".github/workflows/smoke.yml"))
+        status, pipeline, out = self.changed(files("old/gate.yml", renamed_from=".github/workflows/maintenance-gate.yml"))
         self.assertEqual((status, pipeline), (0, "true"), out)
 
     def test_every_page_of_files_is_read(self):
-        status, pipeline, out = self.changed(Pages([files("a.txt"), files(".github/workflows/smoke.yml")]))
+        status, pipeline, out = self.changed(Pages([files("a.txt"), files(".github/workflows/maintenance-gate.yml")]))
         self.assertEqual((status, pipeline), (0, "true"), out)
         self.assertIn(FILES, self.gh.paginated)
 

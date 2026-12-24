@@ -10,16 +10,17 @@ real `jq`, so a wrong filter in a workflow shows up here.
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Two layouts. In the toolkit this folder is patching/tests and the pipeline
-# is beside it in patching/core. In a repository that has taken the pipeline
-# on, this folder is tests/maintenance and the pipeline is the repository.
-IN_TOOLKIT = os.path.isdir(os.path.join(os.path.dirname(HERE), "core"))
-ROOT = os.path.join(os.path.dirname(HERE), "core") if IN_TOOLKIT else os.path.dirname(os.path.dirname(HERE))
+# This folder is tests/maintenance, so the pipeline's files are two folders up:
+# the repository's root, or in the toolkit patching/core, which is laid out as
+# a repository's root is.
+ROOT = os.path.dirname(os.path.dirname(HERE))
+IN_TOOLKIT = os.path.basename(ROOT) == "core" and os.path.isdir(os.path.join(os.path.dirname(ROOT), "examples"))
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 FIXTURES = os.path.join(HERE, "fixtures")
 # The tests read their own policy, not the repository's, and a step's shell finds a copy at the path the
@@ -164,6 +165,11 @@ class GitHub:
             raise AssertionError(f"not in the step's env: {sorted(given - declared)}")
         if declared - given - set(filled):
             raise AssertionError(f"the step's env has more: {sorted(declared - given - set(filled))}")
+        # A step reads the policy through the reader, as a checkout would have it.
+        github = os.path.join(cwd or self.dir, ".github")
+        if os.path.isdir(os.path.join(github, "maintenance")) and not os.path.exists(os.path.join(github, "scripts", "policy.rb")):
+            os.makedirs(os.path.join(github, "scripts"), exist_ok=True)
+            shutil.copy(os.path.join(ROOT, ".github", "scripts", "policy.rb"), os.path.join(github, "scripts"))
         # Only what a step is given, not whatever this machine has set.
         base = {k: os.environ[k] for k in ("HOME", "TMPDIR", "LANG", "LC_ALL") if k in os.environ}
         done = subprocess.run(

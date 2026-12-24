@@ -9,12 +9,13 @@ fed from the wrong place.
 
 Run from the repository root:
 
-    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/tests)
+    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/core/tests/maintenance)
 """
 
 import glob
 import json
 import os
+import shutil
 import re
 import unittest
 
@@ -24,6 +25,8 @@ POLICY_DATA = load_yaml(POLICY)
 REQUIRED = POLICY_DATA["required_check"]
 ACTIONS = 15368  # the GitHub Actions app
 DEFAULT_BRANCH = "${{ github.event.repository.default_branch }}"
+# What a job that only reads the policy checks out: the policy and its reader, and nothing else.
+POLICY_FILES = ".github/maintenance\n.github/scripts\n"
 PR_HEAD = "${{ github.event.pull_request.head.sha }}"
 
 
@@ -99,11 +102,11 @@ class Gate(unittest.TestCase):
         for job in ("gate", "review"):
             (policy,) = checkouts(self.jobs[job])
             self.assertEqual(policy["with"], {"ref": DEFAULT_BRANCH, "persist-credentials": False,
-                                              "sparse-checkout": ".github/maintenance"})
+                                              "sparse-checkout": POLICY_FILES})
         # The scope job reads the policy, from the default branch and nothing else.
         (policy,) = checkouts(self.jobs["scope"])
         self.assertEqual(policy["with"], {"ref": DEFAULT_BRANCH, "persist-credentials": False,
-                                          "sparse-checkout": ".github/maintenance"})
+                                          "sparse-checkout": POLICY_FILES})
 
     def test_the_required_check_always_reports(self):
         gate = self.jobs["gate"]
@@ -123,13 +126,9 @@ class Gate(unittest.TestCase):
         # Whether to wait comes from the rules, and since when from GitHub's own record.
         self.assertEqual(env["SECURITY"], "${{ needs.policy.outputs.security }}")
         self.assertEqual(env["OPENED"], "${{ github.event.pull_request.created_at }}")
-        rules = workflow("dependency-policy.yml")
-        self.assertEqual(rules["on"]["workflow_call"]["outputs"]["security"]["value"], "${{ jobs.rules.outputs.security }}")
-        self.assertEqual(rules["on"]["workflow_call"]["outputs"]["review"]["value"], "${{ jobs.rules.outputs.review }}")
-        self.assertEqual(rules["on"]["workflow_call"]["outputs"]["verdict"]["value"], "${{ jobs.rules.outputs.verdict }}")
-        self.assertEqual(rules["jobs"]["rules"]["outputs"], {"security": "${{ steps.rules.outputs.security }}",
-                                                             "verdict": "${{ steps.rules.outputs.verdict }}",
-                                                             "review": "${{ steps.rules.outputs.review }}"})
+        self.assertEqual(self.jobs["policy"]["outputs"], {"security": "${{ steps.rules.outputs.security }}",
+                                                          "verdict": "${{ steps.rules.outputs.verdict }}",
+                                                          "review": "${{ steps.rules.outputs.review }}"})
 
     def test_an_update_that_needs_review_fails_a_job_of_its_own(self):
         """The daily re-check and the review workflow both know it by this job."""
@@ -163,37 +162,40 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.jobs["scope"]["permissions"], {"pull-requests": "read", "contents": "read"})
 
     def test_the_rules_run_for_an_update_on_its_head_commit(self):
-        job = self.jobs["policy"]
-        self.assertEqual(job["uses"], "./.github/workflows/dependency-policy.yml")
-        self.assertEqual(job["with"]["head_sha"], PR_HEAD)
+        rules = step("maintenance-gate.yml", "policy", "Apply the rules")
+        self.assertEqual(rules["env"]["HEAD_SHA"], PR_HEAD)
         self.assertEqual(self.jobs["policy"]["needs"], "scope")
         kinds = "needs.scope.outputs.kind == 'update' || needs.scope.outputs.kind == 'repaired'"
         self.assertEqual(self.jobs["policy"]["if"], kinds)
         # The rules are told where Dependabot's commits end and Claude's begin.
-        self.assertEqual(self.jobs["policy"]["with"]["update_sha"], "${{ needs.scope.outputs.update_sha }}")
-        self.assertEqual(self.jobs["policy"]["with"]["base_sha"], "${{ github.event.pull_request.base.sha }}")
+        self.assertEqual(rules["env"]["UPDATE_SHA"], "${{ needs.scope.outputs.update_sha }}")
+        self.assertEqual(rules["env"]["BASE_SHA"], "${{ github.event.pull_request.base.sha }}")
         self.assertEqual(self.jobs["policy"]["permissions"], {"contents": "read"})
-        self.assertNotIn("secrets", self.jobs["policy"])
+        self.assertNotIn("secrets", str(self.jobs["policy"]))
         # The preview is given the bypass token and the test user, so it is
         # tested only once the rules have passed the update, and only where
         # the policy names a host.
         smoke = self.jobs["smoke"]
-        self.assertEqual(smoke["uses"], "./.github/workflows/smoke.yml")
-        self.assertEqual(smoke["with"]["head_sha"], PR_HEAD)
+        self.assertEqual(step("maintenance-gate.yml", "smoke", "Wait for the preview of this commit")["env"]["HEAD_SHA"], PR_HEAD)
         self.assertEqual(set(smoke["needs"]), {"scope", "policy"})
         self.assertEqual(smoke["if"], f"({kinds}) && needs.policy.result == 'success' && needs.scope.outputs.host == 'true'")
         self.assertEqual(smoke["permissions"], {"contents": "read", "deployments": "read"})
-        self.assertEqual(smoke["secrets"], "inherit")
+
+    def test_the_rules_and_the_preview_tests_keep_the_names_other_workflows_find_them_by(self):
+        """The assessment, the fix loop and the daily re-check read the gate's jobs by name."""
+        self.assertEqual(self.jobs["policy"]["name"], "policy / rules")
+        self.assertEqual(self.jobs["smoke"]["name"], "smoke / preview")
+        self.assertFalse([name for name, job in self.jobs.items() if "uses" in job])
 
 
 class Rules(unittest.TestCase):
-    job = workflow("dependency-policy.yml")["jobs"]["rules"]
+    job = workflow("maintenance-gate.yml")["jobs"]["policy"]
 
     def test_the_script_comes_from_the_default_branch_and_the_update_is_only_data(self):
         script, update = checkouts(self.job)
         self.assertEqual(script["with"]["ref"], DEFAULT_BRANCH)
         self.assertNotIn("path", script["with"])
-        self.assertEqual(update["with"]["ref"], "${{ inputs.head_sha }}")
+        self.assertEqual(update["with"]["ref"], PR_HEAD)
         self.assertEqual(update["with"]["path"], "pr")
         self.assertEqual(self.job["permissions"], {"contents": "read"})
 
@@ -211,11 +213,7 @@ class Rules(unittest.TestCase):
 
 
 class Smoke(unittest.TestCase):
-    wf = workflow("smoke.yml")
-    job = wf["jobs"]["preview"]
-
-    def test_is_only_called_by_the_gate(self):
-        self.assertEqual(list(self.wf["on"]), ["workflow_call"])
+    job = workflow("maintenance-gate.yml")["jobs"]["smoke"]
 
     def test_the_tests_come_from_the_default_branch_never_the_update(self):
         """They are sent the bypass token, so the update must not supply them."""
@@ -224,22 +222,22 @@ class Smoke(unittest.TestCase):
         self.assertEqual(self.job["permissions"], {"contents": "read", "deployments": "read"})
 
     def test_waits_for_the_commit_it_was_given(self):
-        wait = step("smoke.yml", "preview", "Wait for the preview of this commit")
+        wait = step("maintenance-gate.yml", "smoke", "Wait for the preview of this commit")
         self.assertEqual(wait["id"], "wait")
-        self.assertEqual(wait["env"]["HEAD_SHA"], "${{ inputs.head_sha }}")
+        self.assertEqual(wait["env"]["HEAD_SHA"], PR_HEAD)
         self.assertEqual(wait["env"]["WAIT_MINUTES"], "${{ steps.policy.outputs.wait_minutes }}")
-        self.assertEqual(step("smoke.yml", "preview", "Read the policy")["id"], "policy")
+        self.assertEqual(step("maintenance-gate.yml", "smoke", "Read the policy")["id"], "policy")
 
     def test_node_is_the_version_the_policy_names(self):
         """Not a number written into the workflow: the policy is where it is kept up."""
-        for workflow_name, job, policy_step in (("smoke.yml", "preview", "policy"), ("smoke-production.yml", "smoke", "policy"),
+        for workflow_name, job, policy_step in (("maintenance-gate.yml", "smoke", "policy"), ("smoke-production.yml", "smoke", "policy"),
                                                 ("maintenance-ci.yml", "tests", "policy")):
             with self.subTest(workflow_name):
                 (setup,) = [s for s in workflow(workflow_name)["jobs"][job]["steps"] if s.get("uses", "").startswith("actions/setup-node@")]
                 self.assertEqual(setup["with"]["node-version"], f"${{{{ steps.{policy_step}.outputs.node }}}}")
 
     def test_the_site_is_found_from_what_the_wait_reported(self):
-        site = step("smoke.yml", "preview", "Find the site for this preview")
+        site = step("maintenance-gate.yml", "smoke", "Find the site for this preview")
         self.assertEqual(site["id"], "site")
         self.assertEqual(site["run"], "node .github/scripts/resolve-site.js")
         self.assertEqual(site["env"], {
@@ -248,7 +246,7 @@ class Smoke(unittest.TestCase):
         })
 
     def test_the_secret_is_the_one_the_site_names_and_must_be_set(self):
-        check = step("smoke.yml", "preview", "Check this is a preview, and its bypass secret is set")
+        check = step("maintenance-gate.yml", "smoke", "Check this is a preview, and its bypass secret is set")
         self.assertEqual(check["env"], {
             "PRODUCTION": "${{ steps.site.outputs.production }}",
             "SITE": "${{ steps.site.outputs.name }}",
@@ -257,7 +255,7 @@ class Smoke(unittest.TestCase):
         })
 
     def test_the_tests_are_told_it_is_a_preview_and_sent_to_the_resolved_address(self):
-        run = step("smoke.yml", "preview", "Run the smoke tests")
+        run = step("maintenance-gate.yml", "smoke", "Run the smoke tests")
         self.assertEqual(run["env"], {
             "SITE": "${{ steps.site.outputs.name }}",
             "BASE_URL": "${{ steps.site.outputs.base_url }}",
@@ -269,7 +267,7 @@ class Smoke(unittest.TestCase):
         })
 
     def test_only_the_test_step_is_given_a_secret(self):
-        for workflow_name, job in (("smoke.yml", "preview"), ("smoke-production.yml", "smoke")):
+        for workflow_name, job in (("maintenance-gate.yml", "smoke"), ("smoke-production.yml", "smoke")):
             for s in workflow(workflow_name)["jobs"][job]["steps"]:
                 given = [k for k, v in (s.get("env") or {}).items() if "secrets" in str(v) and k != "HAS_SECRET"]
                 if s.get("name") == "Run the smoke tests":
@@ -323,7 +321,7 @@ class AutoMerge(unittest.TestCase):
         self.assertEqual(condition, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || "
                          "(github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'freeze-updates'))")
         (checkout,) = checkouts(rearm)
-        self.assertEqual(checkout["with"], {"persist-credentials": False, "sparse-checkout": ".github/maintenance"})
+        self.assertEqual(checkout["with"], {"persist-credentials": False, "sparse-checkout": POLICY_FILES})
 
     def test_has_only_what_switching_auto_merge_needs(self):
         self.assertEqual(self.job["permissions"], {"contents": "write", "pull-requests": "write", "issues": "read"})
@@ -331,7 +329,7 @@ class AutoMerge(unittest.TestCase):
     def test_reads_the_policy_from_the_default_branch_not_the_update(self):
         (checkout,) = checkouts(self.job)
         self.assertNotIn("ref", checkout["with"])  # pull_request_target checks out the base branch
-        self.assertEqual(checkout["with"]["sparse-checkout"], ".github/maintenance")
+        self.assertEqual(checkout["with"]["sparse-checkout"], POLICY_FILES)
 
     def test_is_told_who_and_what_from_the_event(self):
         env = step("dependabot-automerge.yml", "automerge", "Switch auto-merge on or off")["env"]
@@ -350,6 +348,13 @@ class AutoMerge(unittest.TestCase):
 class Production(unittest.TestCase):
     wf = workflow("smoke-production.yml")
     jobs = wf["jobs"]
+
+    def test_two_sites_deployed_by_one_commit_do_not_cancel_each_other(self):
+        concurrency = self.jobs["smoke"]["concurrency"]
+        self.assertIs(concurrency["cancel-in-progress"], True)
+        self.assertEqual(
+            concurrency["group"],
+            "smoke-production-${{ github.event.deployment.environment }}-${{ github.event.deployment.sha || github.event_name }}")
 
     def test_runs_after_a_deploy_daily_and_by_hand(self):
         self.assertEqual(set(self.wf["on"]), {"deployment_status", "schedule", "workflow_dispatch"})
@@ -375,6 +380,8 @@ class Production(unittest.TestCase):
                 os.makedirs(os.path.join(folder, ".github", "maintenance"))
                 with open(os.path.join(folder, ".github", "maintenance", "policy.yml"), "w") as f:
                     f.write(text)
+                os.makedirs(os.path.join(folder, ".github", "scripts"))
+                shutil.copy(os.path.join(ROOT, ".github", "scripts", "policy.rb"), os.path.join(folder, ".github", "scripts"))
                 out = os.path.join(folder, "out")
                 subprocess.run(["bash", "-e", "-c", run], cwd=folder, check=True, env=dict(os.environ, GITHUB_OUTPUT=out))
                 with open(out) as f:
@@ -413,7 +420,7 @@ class Production(unittest.TestCase):
         self.assertIn(site["signIn"]["mode"], ("advisory", "required"))
         self.assertEqual((site["signIn"]["emailSecret"], site["signIn"]["passwordSecret"]),
                          ("SMOKE_USER_EMAIL", "SMOKE_USER_PASSWORD"))
-        self.assertTrue(os.path.exists(os.path.join(ROOT, ".github", "smoke", "providers", "clerk.js")))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "tests", "smoke", "providers", "clerk.js")))
         signed = [c for c in site["checks"] if c.get("signedIn")]
         self.assertEqual([(c["path"], c["method"], c["status"], c["contains"]) for c in signed],
                          [("/api/entries", "POST", 400, "Name is required")])
@@ -511,6 +518,47 @@ class Settings(unittest.TestCase):
         self.assertEqual(example["required_check"], REQUIRED)
 
 
+class PolicyReader(unittest.TestCase):
+    """Every workflow reads the policy through one script, kept with the other scripts."""
+    READER = "ruby .github/scripts/policy.rb "
+
+    def test_no_workflow_parses_the_policy_itself(self):
+        for name in sorted(os.listdir(WORKFLOWS)):
+            with open(os.path.join(WORKFLOWS, name)) as f:
+                text = f.read()
+            with self.subTest(name):
+                self.assertNotIn("ruby -ryaml", text)
+                self.assertNotIn("YAML.", text)
+
+    def test_the_reader_arrives_with_the_policy_and_from_the_default_branch(self):
+        """Every job that reads the policy checks out both folders, the policy's and the
+        reader's, and outside maintenance-ci none of them has the pull request's files."""
+        for name in sorted(os.listdir(WORKFLOWS)):
+            if name == "maintenance-ci.yml":
+                continue
+            for job_name, job in workflow(name)["jobs"].items():
+                if not any(self.READER in s.get("run", "") for s in job.get("steps", [])):
+                    continue
+                with self.subTest(f"{name}: {job_name}"):
+                    first = checkouts(job)[0]["with"]
+                    # No ref is the default branch too: the events those jobs start on are never a pull request's.
+                    self.assertEqual(first.get("ref", DEFAULT_BRANCH), DEFAULT_BRANCH)
+                    self.assertNotIn("path", first)
+                    for needed in (".github/maintenance", ".github/scripts"):
+                        self.assertIn(needed, first.get("sparse-checkout", needed).split())
+                    # And it is that copy which runs: from the root, by this one path.
+                    for s in job["steps"]:
+                        if "policy.rb" in s.get("run", ""):
+                            self.assertNotIn("working-directory", s)
+                            self.assertEqual(s["run"].count("policy.rb"), s["run"].count(self.READER))
+
+    def test_a_setting_it_does_not_know_fails(self):
+        import subprocess
+        done = subprocess.run(["ruby", os.path.join(ROOT, ".github", "scripts", "policy.rb"), "nonsense"], capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("unknown setting", done.stderr)
+
+
 class Repair(unittest.TestCase):
     """The fix loop: which job holds what, and where its files come from."""
     wf = workflow("dependency-repair.yml")
@@ -523,10 +571,10 @@ class Repair(unittest.TestCase):
         # The first name must be the gate's own, and the loop reads its jobs by these names.
         self.assertEqual(workflow("maintenance-gate.yml")["name"], "Maintenance gate")
         self.assertIn("scope", workflow("maintenance-gate.yml")["jobs"])
-        self.assertIn("rules", workflow("dependency-policy.yml")["jobs"])
+        self.assertEqual(workflow("maintenance-gate.yml")["jobs"]["policy"]["name"], "policy / rules")
         text = step("dependency-repair.yml", "prepare", "Decide whether Claude is called")["run"]
-        self.assertIn("preview", workflow("smoke.yml")["jobs"])
-        step("smoke.yml", "preview", "Run the smoke tests")
+        self.assertEqual(workflow("maintenance-gate.yml")["jobs"]["smoke"]["name"], "smoke / preview")
+        step("maintenance-gate.yml", "smoke", "Run the smoke tests")
         for name in ("job scope", "job 'policy / rules'", '"smoke / preview"', '"Run the smoke tests"'):
             self.assertIn(name, text)
         condition = " ".join(self.jobs["prepare"]["if"].split())
@@ -585,7 +633,7 @@ class Repair(unittest.TestCase):
     def test_the_policy_and_the_prompt_come_from_the_default_branch(self):
         (checkout,) = checkouts(self.jobs["prepare"])
         self.assertEqual(checkout["with"], {"ref": DEFAULT_BRANCH, "persist-credentials": False,
-                                            "sparse-checkout": ".github/maintenance"})
+                                            "sparse-checkout": POLICY_FILES})
         self.assertEqual(step("dependency-repair.yml", "claude", self.CLAUDE_STEP)["with"]["prompt"],
                          "${{ needs.prepare.outputs.prompt }}")
         self.assertTrue(os.path.exists(os.path.join(ROOT, ".github", "maintenance", "repair-prompt.md")))

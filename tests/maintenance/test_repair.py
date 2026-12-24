@@ -3,7 +3,7 @@ is called for a failed update, when it is not, and what the owner is told.
 
 Run from the repository root:
 
-    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/tests)
+    python3 -m unittest discover -s tests/maintenance   (in the toolkit: -s patching/core/tests/maintenance)
 """
 
 import json
@@ -210,6 +210,8 @@ class Decide(unittest.TestCase):
         status, go, out = self.decide()
         self.assertEqual((status, go), (0, "true"), out)
         self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), (".", ""))
+        # With no website the repository's own CI is the test, whatever the policy lists.
+        self.assertEqual(self.gh.outputs["own_ci"], "true")
         self.decide(policy=POLICY + "review:\n  install:\n    in: app\n    run: npm ci --ignore-scripts\n")
         self.assertEqual((self.gh.outputs["install_in"], self.gh.outputs["install_run"]), ("app", "npm ci --ignore-scripts"))
 
@@ -384,6 +386,12 @@ class DecideWithAWebsite(Decide):
         if latest and latest.get("status") != "completed":
             self.skipTest("about CI still running, which a website does not wait for")
         return super().decide(conclusion=conclusion, gate=gate, the_jobs=the_jobs, policy=SITE + policy, **case)
+
+    def test_a_website_whose_policy_lists_no_ci_is_said_to_have_none(self):
+        for checks, own in (("ci_checks: []\n", "false"), ("ci_checks: [ci]\n", "true"), ("", "true")):
+            with self.subTest(checks):
+                status, go, out = self.decide(policy=checks + POLICY)
+                self.assertEqual((status, go, self.gh.outputs["own_ci"]), (0, "true", own), out)
 
     def test_the_log_claude_is_given_is_the_gates(self):
         status, go, out = self.decide()

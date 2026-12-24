@@ -13,9 +13,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # In the toolkit the pipeline is in ../core; in a repository that has taken it on, it is the repository.
-ROOT = os.path.join(os.path.dirname(HERE), "core")
-if not os.path.isdir(ROOT):
-    ROOT = os.path.dirname(os.path.dirname(HERE))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPTS = os.path.join(ROOT, ".github", "scripts")
 SCRIPT = os.path.join(SCRIPTS, "revert-deploy.sh")
 

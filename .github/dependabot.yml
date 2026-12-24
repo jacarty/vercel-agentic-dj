@@ -7,8 +7,9 @@
 # - Version updates wait 3 days after a release (cooldown, the supply-chain
 #   rule in AGENTS.md). Security updates skip that wait, so the gate makes
 #   them wait instead.
-# - Updates to GitHub Actions and to the smoke tests' own packages change
-#   files under .github, so the gate always holds them for a person. They are
+# - Updates to GitHub Actions change files under .github, and the smoke
+#   tests' own packages (tests/smoke) are not among the policy's listed
+#   dependency files, so the gate always holds both for a person. They are
 #   checked weekly to keep those to one batch.
 version: 2
 
@@ -44,7 +45,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: npm
-    directory: /.github/smoke
+    directory: /tests/smoke
     schedule:
       interval: cron
       cronjob: "30 22 * * 5" # Fridays

@@ -26,7 +26,8 @@ Sign-in is not tested. Spotify sign-in needs a real account in a browser.
 ## What never merges by itself
 
 - A major version, or a new 0.x version, while `review.release` in the policy is `false`. These are reviewed (below).
-- An update that changes anything but `dj-app/package.json` and `dj-app/package-lock.json`. Updates to GitHub Actions and to the smoke tests' own packages are always held.
+- An update that changes anything but the dependency files the policy lists: `dj-app/package.json` and `dj-app/package-lock.json`, and the smoke tests' own in `tests/smoke/`. Updates to GitHub Actions are always held.
+- An update to the smoke tests' own Playwright is tested differently from other updates. The preview tests always run the default branch's copy of the tests, so they run the Playwright already merged. The new one is installed and run by `maintenance-ci`, against the pipeline's stand-in site and with no secrets. It first meets the real sites after it merges.
 - An update Dependabot does not describe, or one that anyone else has pushed to.
 - A security update whose pull request is less than 3 days old. It waits, and a daily job looks again.
 - Any update that Claude has fixed.

@@ -20,7 +20,7 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/firewall": "^2.0.2",
     "@vercel/oidc": "^6.0.8",
-    "ai": "7.1.21",
+    "ai": "7.1.22",
     "eve": "1.30.0",
     "next": "16.5.3",
     "react": "19.3.1",
